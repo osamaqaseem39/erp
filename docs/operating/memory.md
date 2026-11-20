@@ -4,6 +4,11 @@ Append-only session notes for agents and humans. Do not rewrite history; add a n
 
 ---
 
+## 2026-10-21 — WP 2.1 frontend-new coverage DONE
+
+- Refreshed `FRONTEND_NEW_COVERAGE.md` for GL posts, tax writers, GRN/landed-cost/budgets.
+- Verified `frontend-new` `npm run build` (tsc -b + vite). Nested commit `1e1acbc`.
+
 ## 2026-10-21 — WP 1.7 TaxTransactions + Phase 1 exit PASS
 
 - Added `TaxTransactionService` (idempotent document tax rows; resolves TaxCode by rate/first active).
