@@ -4,6 +4,12 @@ Append-only session notes for agents and humans. Do not rewrite history; add a n
 
 ---
 
+## 2026-10-21 — WP 1.5 settings toggles DONE
+
+- Confirmed wiring: requireBin, threeWayMatch, allowUnpost, enforceBudget, requireOpenPeriod.
+- SMB-safe catalog default: `procurement.threeWayMatch` → false.
+- Tests: `SettingsToggleTests` on/off for bin, 3WM, open period; existing Unpost + BudgetLifecycle cover allowUnpost/enforceBudget.
+
 ## 2026-10-21 — WP 1.4 single stock writer DONE
 
 - Hardened `StockService` Create/Update/Delete: no free-set of on-hand/reserved; delete only when both zero.
