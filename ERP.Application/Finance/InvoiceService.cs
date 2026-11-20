@@ -9,13 +9,16 @@ public class InvoiceService : IInvoiceService
 {
     private readonly ERP.Application.Interfaces.Finance.IInvoiceRepository _repository;
     private readonly IInvoiceDeliveryNotifier _deliveryNotifier;
+    private readonly ITaxTransactionService? _taxTransactions;
 
     public InvoiceService(
         ERP.Application.Interfaces.Finance.IInvoiceRepository repository,
-        IInvoiceDeliveryNotifier? deliveryNotifier = null)
+        IInvoiceDeliveryNotifier? deliveryNotifier = null,
+        ITaxTransactionService? taxTransactions = null)
     {
         _repository = repository;
         _deliveryNotifier = deliveryNotifier ?? new NullInvoiceDeliveryNotifier();
+        _taxTransactions = taxTransactions;
     }
 
     public async Task<Guid> AddInvoiceAsync(InvoiceCreateDto dto, Guid tenantId, Guid userId)
@@ -43,7 +46,24 @@ public class InvoiceService : IInvoiceService
     public async Task<Guid> PostInvoiceAsync(Guid invoiceId, Guid tenantId, Guid postedBy)
     {
         var success = await _repository.PostInvoiceAsync(invoiceId, tenantId, postedBy);
-        return success ? invoiceId : Guid.Empty;
+        if (!success) return Guid.Empty;
+
+        if (_taxTransactions != null)
+        {
+            var invoice = await _repository.GetByIdAsync(invoiceId, tenantId);
+            if (invoice != null)
+            {
+                var tax = invoice.TaxTotal;
+                var taxable = invoice.SubTotal != 0
+                    ? invoice.SubTotal
+                    : Math.Max(0, invoice.TotalAmount - tax);
+                await _taxTransactions.RecordDocumentTaxAsync(
+                    tenantId, "Invoices", invoice.InvoiceId != Guid.Empty ? invoice.InvoiceId : invoice.Id,
+                    tax, taxable, userId: postedBy);
+            }
+        }
+
+        return invoiceId;
     }
 
     public async Task<bool> VoidInvoiceAsync(Guid invoiceId, VoidInvoiceDto dto, Guid tenantId, Guid userId)
@@ -268,7 +288,24 @@ public class InvoiceService : IInvoiceService
     public async Task<Guid> PostBillAsync(Guid billId, Guid tenantId, Guid postedBy)
     {
         var ok = await _repository.PostBillAsync(billId, tenantId, postedBy);
-        return ok ? billId : Guid.Empty;
+        if (!ok) return Guid.Empty;
+
+        if (_taxTransactions != null)
+        {
+            var bill = await _repository.GetBillByIdAsync(billId, tenantId);
+            if (bill != null)
+            {
+                var tax = bill.TaxTotal != 0 ? bill.TaxTotal : bill.TaxAmount;
+                var taxable = bill.SubTotal != 0
+                    ? bill.SubTotal
+                    : Math.Max(0, bill.TotalAmount - tax);
+                await _taxTransactions.RecordDocumentTaxAsync(
+                    tenantId, "Bills", bill.BillId != Guid.Empty ? bill.BillId : bill.Id,
+                    tax, taxable, userId: postedBy);
+            }
+        }
+
+        return billId;
     }
 
     public async Task<BillDto?> GetBillByIdAsync(Guid billId, Guid tenantId)

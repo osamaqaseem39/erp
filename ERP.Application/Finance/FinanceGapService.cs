@@ -71,11 +71,16 @@ public class FinanceGapService : IFinanceGapService
 
     private readonly ERPDbContext _db;
     private readonly IAccountingService? _accounting;
+    private readonly ITaxTransactionService? _taxTransactions;
 
-    public FinanceGapService(ERPDbContext db, IAccountingService? accounting = null)
+    public FinanceGapService(
+        ERPDbContext db,
+        IAccountingService? accounting = null,
+        ITaxTransactionService? taxTransactions = null)
     {
         _db = db;
         _accounting = accounting;
+        _taxTransactions = taxTransactions;
     }
 
     public async Task<BudgetLineDto> AddBudgetLineAsync(CreateBudgetLineDto dto, Guid tenantId, Guid userId)
@@ -489,6 +494,19 @@ public class FinanceGapService : IFinanceGapService
         entity.UpdatedBy = userId.ToString();
         entity.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+
+        if (_taxTransactions != null)
+        {
+            var tax = entity.TaxTotal != 0
+                ? entity.TaxTotal
+                : entity.Lines.Sum(l => l.TaxAmount);
+            var taxable = entity.SubTotal != 0
+                ? entity.SubTotal
+                : Math.Max(0, entity.TotalAmount - tax);
+            await _taxTransactions.RecordDocumentTaxAsync(
+                tenantId, "CreditMemos", entity.Id, tax, taxable, userId: userId);
+        }
+
         return MapCreditMemo(entity);
     }
 
@@ -612,6 +630,19 @@ public class FinanceGapService : IFinanceGapService
         entity.UpdatedBy = userId.ToString();
         entity.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+
+        if (_taxTransactions != null)
+        {
+            var tax = entity.TaxTotal != 0
+                ? entity.TaxTotal
+                : entity.Lines.Sum(l => l.TaxAmount);
+            var taxable = entity.SubTotal != 0
+                ? entity.SubTotal
+                : Math.Max(0, entity.TotalAmount - tax);
+            await _taxTransactions.RecordDocumentTaxAsync(
+                tenantId, "DebitMemos", entity.Id, tax, taxable, userId: userId);
+        }
+
         return MapDebitMemo(entity);
     }
 
