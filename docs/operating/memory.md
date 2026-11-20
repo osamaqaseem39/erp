@@ -4,6 +4,12 @@ Append-only session notes for agents and humans. Do not rewrite history; add a n
 
 ---
 
+## 2026-10-21 — WP 1.7 TaxTransactions + Phase 1 exit PASS
+
+- Added `TaxTransactionService` (idempotent document tax rows; resolves TaxCode by rate/first active).
+- Wired Invoice/Bill post and FinanceGap credit/debit memo post. DI registered.
+- Tests: TaxTransactionWriteTests. Phase 1 WPs 1.1–1.7 complete.
+
 ## 2026-10-21 — WP 1.5 settings toggles DONE
 
 - Confirmed wiring: requireBin, threeWayMatch, allowUnpost, enforceBudget, requireOpenPeriod.

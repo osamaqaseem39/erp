@@ -2,11 +2,11 @@
 
 Last updated: 2026-10-21  
 Integration branch: `growth`  
-Current WP: **1.7** (next)  
+Current WP: **2.1** (next)  
 
 ## Summary (written at the end)
 
-_In progress. Phase 0 PASS. WP 1.1–1.6 DONE. Next: 1.7 TaxTransactions write path._
+_In progress. Phase 0–1 PASS. Next: Phase 2 frontend-new (2.1 resource coverage)._
 
 ## Work packages
 
@@ -22,7 +22,7 @@ _In progress. Phase 0 PASS. WP 1.1–1.6 DONE. Next: 1.7 TaxTransactions write p
 | 1.4 | Single stock writer | 1 | DONE | 1.1 | *(wp/1.4)* | Create forces 0 qty; Update ignores free-set; Delete only empty buckets; source probe + SingleStockWriterTests; Wave2/MFG/kit green | MFG/GRN/DA/WMS already via IStockService |
 | 1.5 | Settings toggles | 1 | DONE | 1.3 | *(wp/1.5)* | Catalog SMB defaults (threeWayMatch=false); SettingsToggleTests for requireBin/3WM/requireOpenPeriod; Unpost+enforceBudget already covered | |
 | 1.6 | Finance gap post → real GL | 1 | DONE | 1.1 | *(with 1.1)* | Fund/credit/debit memo set `PostedJournalId` via AccountingService | |
-| 1.7 | TaxTransactions write path | 1 | TODO | 1.6 | | | Schema exists; no Application writers yet |
+| 1.7 | TaxTransactions write path | 1 | DONE | 1.6 | *(wp/1.7)* | TaxTransactionService on Invoice/Bill post + credit/debit memos; TAX_SUMMARY has writers; TaxTransactionWriteTests | |
 | 2.1 | frontend-new resource coverage | 2 | TODO | 1.1 | | | |
 | 2.2 | Permission-filtered shell | 2 | TODO | 2.1 | | | |
 | 2.3 | Real dashboard KPIs | 2 | TODO | 2.1 | | | |
@@ -46,7 +46,7 @@ Status values: `TODO` · `IN_PROGRESS` · `DONE` · `BLOCKED` · `N/A`
 | Gate | Result | Date | Evidence |
 |------|--------|------|----------|
 | Phase 0 exit | PASS | 2026-10-21 | WIP inventoried + honesty fixes (`7e45bfa`); docs aligned (`dedb9b9`); baseline 553/553 + frontend-new build; follow-ups tracked as 1.6 / 3.1 |
-| Phase 1 exit | — | | |
+| Phase 1 exit | PASS | 2026-10-21 | WPs 1.1–1.7 DONE; Wave2 O2C/P2P + settings/stock/tax probes green |
 | Phase 2 exit | — | | |
 | Phase 3 exit | — | | |
 | Phase 4 exit | — | | |

@@ -241,6 +241,7 @@ public static class ModuleServiceCollectionExtensions
         services.AddScoped<ERP.Application.Interfaces.Finance.ITaxCodeService, TaxCodeService>();
         services.AddScoped<ERP.Application.Interfaces.Finance.IPaymentService, PaymentService>();
         services.AddScoped<ERP.Application.Finance.IInvoiceDeliveryNotifier, ERP.Application.Finance.LoggingInvoiceDeliveryNotifier>();
+        services.AddScoped<ERP.Application.Finance.ITaxTransactionService, ERP.Application.Finance.TaxTransactionService>();
         services.AddScoped<ERP.Application.Interfaces.Finance.IInvoiceService, InvoiceService>();
         services.AddScoped<ERP.Application.Interfaces.Finance.IJournalService, JournalService>();
         services.AddScoped<ERP.Application.Interfaces.IChartOfAccountsService, ChartOfAccountsService>();
