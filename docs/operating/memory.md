@@ -4,6 +4,12 @@ Append-only session notes for agents and humans. Do not rewrite history; add a n
 
 ---
 
+## 2026-10-21 — WP 1.4 single stock writer DONE
+
+- Hardened `StockService` Create/Update/Delete: no free-set of on-hand/reserved; delete only when both zero.
+- Quantity moves remain Receive/Issue/Adjust/Reserve/Transfer only. GraphQL Add/Update/Delete follow same rules.
+- Tests: `SingleStockWriterTests` (behaviour + Application source probe); GraphQL stock balance tests updated. Wave2 O2C/P2P + MFG/kit still green.
+
 ## 2026-10-21 — WP 1.3 transitions + FIX-5/6 DONE
 
 - ExpenseClaim + ProjectTimesheet: `DocumentWorkflow` maps; FIX-6 blocks creator approve.

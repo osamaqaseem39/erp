@@ -479,12 +479,20 @@ public class StockService : IStockService
     public Task<Guid> CreateAsync(StockBalanceDto dto)
         => CreateAsync(dto, dto.TenantId != Guid.Empty ? dto.TenantId : CurrentTenantId);
 
+    /// <summary>
+    /// Creates an empty on-hand bucket (qty/reserved forced to 0).
+    /// Quantity changes must go through Receive/Issue/Adjust/Reserve (single stock writer).
+    /// </summary>
     public async Task<Guid> CreateAsync(StockBalanceDto dto, Guid tenantId)
     {
         if (tenantId == Guid.Empty)
             throw new InvalidOperationException("Tenant is required.");
         dto.TenantId = tenantId;
         var entity = MapToEntity(dto);
+        // ERP single-writer: never free-set quantities on create
+        entity.CurrentQuantity = 0;
+        entity.ReservedQuantity = 0;
+        entity.LastUpdated = DateTime.UtcNow;
         var created = await _repository.CreateAsync(entity);
         return created.Id;
     }
@@ -492,12 +500,20 @@ public class StockService : IStockService
     public Task<bool> UpdateAsync(StockBalanceDto dto)
         => UpdateAsync(dto, dto.TenantId != Guid.Empty ? dto.TenantId : CurrentTenantId);
 
+    /// <summary>
+    /// Metadata-only update. QuantityOnHand / QuantityReserved on the DTO are ignored.
+    /// </summary>
     public async Task<bool> UpdateAsync(StockBalanceDto dto, Guid tenantId)
     {
         if (tenantId == Guid.Empty) return false;
         var entity = await _repository.GetByIdAsync(dto.Id, tenantId);
         if (entity == null) return false;
-        MapToEntity(dto, entity);
+        // Keep CurrentQuantity / ReservedQuantity — only location/item/warehouse keys + audit
+        if (dto.ItemId != Guid.Empty) entity.ItemId = dto.ItemId;
+        if (dto.WarehouseId != Guid.Empty) entity.WarehouseId = dto.WarehouseId;
+        entity.WarehouseLocationId = dto.WarehouseLocationId;
+        entity.UpdatedBy = dto.UpdatedBy;
+        entity.LastUpdated = DateTime.UtcNow;
         await _repository.UpdateAsync(entity);
         return true;
     }
@@ -505,9 +521,13 @@ public class StockService : IStockService
     public Task<bool> DeleteAsync(Guid id)
         => DeleteAsync(id, CurrentTenantId);
 
+    /// <summary>Only empty buckets (zero on-hand and reserved) may be deleted.</summary>
     public async Task<bool> DeleteAsync(Guid id, Guid tenantId)
     {
         if (tenantId == Guid.Empty) return false;
+        var entity = await _repository.GetByIdAsync(id, tenantId);
+        if (entity == null) return false;
+        if (entity.CurrentQuantity != 0 || entity.ReservedQuantity != 0) return false;
         return await _repository.DeleteAsync(id, tenantId);
     }
 
@@ -897,20 +917,9 @@ public class StockService : IStockService
         ItemId = dto.ItemId,
         WarehouseId = dto.WarehouseId,
         WarehouseLocationId = dto.WarehouseLocationId,
-        CurrentQuantity = dto.QuantityOnHand,
-        ReservedQuantity = dto.QuantityReserved,
-        LastUpdated = dto.LastUpdated,
+        CurrentQuantity = 0,
+        ReservedQuantity = 0,
+        LastUpdated = dto.LastUpdated == default ? DateTime.UtcNow : dto.LastUpdated,
         CreatedBy = dto.CreatedBy
     };
-
-    private static void MapToEntity(StockBalanceDto dto, StockBalance entity)
-    {
-        entity.ItemId = dto.ItemId;
-        entity.WarehouseId = dto.WarehouseId;
-        entity.WarehouseLocationId = dto.WarehouseLocationId;
-        entity.CurrentQuantity = dto.QuantityOnHand;
-        entity.ReservedQuantity = dto.QuantityReserved;
-        entity.LastUpdated = dto.LastUpdated;
-        entity.UpdatedBy = dto.UpdatedBy;
-    }
 }

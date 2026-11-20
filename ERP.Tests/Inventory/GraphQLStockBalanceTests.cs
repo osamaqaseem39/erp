@@ -18,7 +18,7 @@ public class GraphQLStockBalanceTests
         .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
 
     private static StockService Svc(ERPDbContext db) =>
-        new(new StockBalanceRepository(db));
+        new(new StockBalanceRepository(db), new StockLedgerRepository(db), db);
 
     [Fact]
     public void Surface_ExposesStockBalanceFields()
@@ -39,16 +39,19 @@ public class GraphQLStockBalanceTests
         Assert.Contains("UpdateStockBalance", mutations);
         Assert.Contains("DeleteStockBalance", mutations);
         Assert.Contains("AdjustStock", mutations);
+        Assert.Contains("ReceiveStock", mutations);
+        Assert.Contains("IssueStock", mutations);
     }
 
     [Fact]
-    public async Task GraphQL_CRUD_TenantScoped_And_FailClosed()
+    public async Task GraphQL_CRUD_TenantScoped_And_FailClosed_NoFreeSetQty()
     {
         await using var db = Db();
         var svc = Svc(db);
         var queries = new InventoryQueries();
         var mutations = new InventoryMutations();
 
+        // Create ignores QuantityOnHand (single stock writer)
         var created = await mutations.AddStockBalance(svc, new StockBalanceDto
         {
             ItemId = Item,
@@ -59,14 +62,19 @@ public class GraphQLStockBalanceTests
         }, TenantA);
 
         Assert.Equal(TenantA, created.TenantId);
-        Assert.Equal(12m, created.QuantityOnHand);
+        Assert.Equal(0m, created.QuantityOnHand);
+        Assert.Equal(0m, created.QuantityReserved);
+
+        Assert.True(await mutations.ReceiveStock(
+            svc, TenantA, Warehouse,
+            [new StockMovementLineDto { ItemId = Item, Quantity = 12m }],
+            "u1"));
+        Assert.Equal(12m, await queries.GetStockLevel(svc, Item, Warehouse, TenantA));
 
         Assert.NotNull(await queries.GetStockBalance(svc, created.Id, TenantA));
         Assert.Null(await queries.GetStockBalance(svc, created.Id, TenantB));
         Assert.Null(await queries.GetStockBalance(svc, created.Id, Guid.Empty));
 
-        // GetStockLevel returns available (on-hand − reserved)
-        Assert.Equal(10m, await queries.GetStockLevel(svc, Item, Warehouse, TenantA));
         Assert.Equal(0m, await queries.GetStockLevel(svc, Item, Warehouse, TenantB));
         Assert.Equal(0m, await queries.GetStockLevel(svc, Item, Warehouse, Guid.Empty));
 
@@ -74,6 +82,7 @@ public class GraphQLStockBalanceTests
         Assert.Empty(await queries.GetStockBalances(svc, Guid.Empty));
         Assert.Empty(await queries.GetStockBalances(svc, TenantB));
 
+        // Update ignores free-set quantity
         var updated = await mutations.UpdateStockBalance(svc, new StockBalanceDto
         {
             Id = created.Id,
@@ -83,10 +92,15 @@ public class GraphQLStockBalanceTests
             QuantityReserved = 2m,
             LastUpdated = DateTime.UtcNow
         }, TenantA);
-        Assert.Equal(20m, updated.QuantityOnHand);
+        Assert.Equal(12m, updated.QuantityOnHand);
 
-        Assert.False(await mutations.DeleteStockBalance(svc, created.Id, TenantB));
-        Assert.False(await mutations.DeleteStockBalance(svc, created.Id, Guid.Empty));
+        // Delete rejected while on-hand > 0
+        Assert.False(await mutations.DeleteStockBalance(svc, created.Id, TenantA));
+
+        Assert.True(await mutations.IssueStock(
+            svc, TenantA, Warehouse,
+            [new StockMovementLineDto { ItemId = Item, Quantity = 12m }],
+            "u1"));
         Assert.True(await mutations.DeleteStockBalance(svc, created.Id, TenantA));
         Assert.Null(await queries.GetStockBalance(svc, created.Id, TenantA));
     }
@@ -103,9 +117,12 @@ public class GraphQLStockBalanceTests
         {
             ItemId = Item,
             WarehouseId = Warehouse,
-            QuantityOnHand = 5m,
             LastUpdated = DateTime.UtcNow
         }, TenantA);
+        Assert.True(await mutations.ReceiveStock(
+            svc, TenantA, Warehouse,
+            [new StockMovementLineDto { ItemId = Item, Quantity = 5m }],
+            "u1"));
 
         Assert.True(await mutations.AdjustStock(svc, new StockAdjustmentDto
         {
