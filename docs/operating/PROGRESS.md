@@ -2,11 +2,11 @@
 
 Last updated: 2026-10-21  
 Integration branch: `growth`  
-Current WP: **1.5** (next)  
+Current WP: **1.7** (next)  
 
 ## Summary (written at the end)
 
-_In progress. Phase 0 PASS. WP 1.1–1.4/1.6 DONE. Next: 1.5 settings toggles._
+_In progress. Phase 0 PASS. WP 1.1–1.6 DONE. Next: 1.7 TaxTransactions write path._
 
 ## Work packages
 
@@ -20,7 +20,7 @@ _In progress. Phase 0 PASS. WP 1.1–1.4/1.6 DONE. Next: 1.5 settings toggles._
 | 1.2 | Tenant fail-closed audit | 1 | DONE | 1.1 | *(wp/1.2)* | Empty-tenant guards on StockTransfer/PO/BOM/Reports/Brand/Location/Kit/Reservation/CycleCount/Training/Benefits; Payment untenanted overloads fail-closed; WarehouseController RequireTenantId; tests updated | Audit: [Tenant fail-closed gap audit](4d5f759b-703e-4622-b0e2-15eec1a993f0) |
 | 1.3 | Transition maps + FIX-5 / FIX-6 | 1 | DONE | 1.1 | *(wp/1.3)* | ExpenseClaim/Timesheet DocumentWorkflow+FIX-6; QC FIX-6; LandedCost/StockAdj Draft-only delete; PO create Draft+ignore Status; FinanceGap CanTransition + advance apply gates; Fix5Fix6WorkflowTests + Wave2 green | DispatchAdvice already complete |
 | 1.4 | Single stock writer | 1 | DONE | 1.1 | *(wp/1.4)* | Create forces 0 qty; Update ignores free-set; Delete only empty buckets; source probe + SingleStockWriterTests; Wave2/MFG/kit green | MFG/GRN/DA/WMS already via IStockService |
-| 1.5 | Settings toggles | 1 | TODO | 1.3 | | | |
+| 1.5 | Settings toggles | 1 | DONE | 1.3 | *(wp/1.5)* | Catalog SMB defaults (threeWayMatch=false); SettingsToggleTests for requireBin/3WM/requireOpenPeriod; Unpost+enforceBudget already covered | |
 | 1.6 | Finance gap post → real GL | 1 | DONE | 1.1 | *(with 1.1)* | Fund/credit/debit memo set `PostedJournalId` via AccountingService | |
 | 1.7 | TaxTransactions write path | 1 | TODO | 1.6 | | | Schema exists; no Application writers yet |
 | 2.1 | frontend-new resource coverage | 2 | TODO | 1.1 | | | |
