@@ -1,3 +1,4 @@
+using ERP.Application.Common;
 using ERP.Domain.Finance;
 using ERP.Infrastructure.Database;
 using ERP.Shared.DTOs.Finance;
@@ -18,6 +19,16 @@ public interface IExpenseClaimService
 
 public class ExpenseClaimService : IExpenseClaimService
 {
+    private static readonly IReadOnlyDictionary<string, IReadOnlyCollection<string>> Transitions =
+        new Dictionary<string, IReadOnlyCollection<string>>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Draft"] = ["Submitted"],
+            ["Submitted"] = ["Approved", "Rejected"],
+            ["Approved"] = ["Paid"],
+            ["Rejected"] = Array.Empty<string>(),
+            ["Paid"] = Array.Empty<string>()
+        };
+
     private readonly ERPDbContext _db;
     private readonly ERP.Application.Projects.IProjectCostService? _projectCosts;
 
@@ -91,32 +102,45 @@ public class ExpenseClaimService : IExpenseClaimService
     }
 
     public async Task<ExpenseClaimDto> SubmitAsync(Guid id, Guid tenantId, Guid userId)
-        => await TransitionAsync(id, tenantId, userId, "Draft", "Submitted", e => e.SubmittedAt = DateTime.UtcNow);
+        => await TransitionAsync(id, tenantId, userId, "Submitted", e => e.SubmittedAt = DateTime.UtcNow);
 
     public async Task<ExpenseClaimDto> ApproveAsync(Guid id, Guid tenantId, Guid userId)
     {
-        var result = await TransitionAsync(id, tenantId, userId, "Submitted", "Approved", e =>
-        {
-            e.ApprovedAt = DateTime.UtcNow;
-            e.ApprovedBy = userId;
-        });
+        if (tenantId == Guid.Empty) throw new ValidationException("Tenant is required.");
+        var entity = await _db.ExpenseClaims.Include(c => c.Lines)
+            .FirstOrDefaultAsync(c => c.Id == id && c.TenantId == tenantId)
+            ?? throw new NotFoundException("Expense claim not found.");
+        // ERP-FIX-6: creator cannot final-approve
+        if (DocumentWorkflow.IsSameActor(entity.CreatedBy, userId))
+            throw new InvalidOperationException("Creator cannot approve their own expense claim.");
+        if (!DocumentWorkflow.CanTransition(entity.Status, "Approved", Transitions))
+            throw new InvalidOperationException($"Cannot approve claim from status '{entity.Status}'.");
+
+        entity.Status = "Approved";
+        entity.ApprovedAt = DateTime.UtcNow;
+        entity.ApprovedBy = userId;
+        entity.UpdatedBy = userId.ToString();
+        entity.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        var result = Map(entity);
         if (_projectCosts != null && result.ProjectId.HasValue && result.ProjectId != Guid.Empty)
             await _projectCosts.RecalculateActualCostAsync(result.ProjectId.Value, tenantId);
         return result;
     }
 
     public async Task<ExpenseClaimDto> MarkPaidAsync(Guid id, Guid tenantId, Guid userId)
-        => await TransitionAsync(id, tenantId, userId, "Approved", "Paid", e => e.PaidAt = DateTime.UtcNow);
+        => await TransitionAsync(id, tenantId, userId, "Paid", e => e.PaidAt = DateTime.UtcNow);
 
     private async Task<ExpenseClaimDto> TransitionAsync(
-        Guid id, Guid tenantId, Guid userId, string from, string to, Action<ExpenseClaim> apply)
+        Guid id, Guid tenantId, Guid userId, string to, Action<ExpenseClaim> apply)
     {
         if (tenantId == Guid.Empty) throw new ValidationException("Tenant is required.");
         var entity = await _db.ExpenseClaims.Include(c => c.Lines)
             .FirstOrDefaultAsync(c => c.Id == id && c.TenantId == tenantId)
             ?? throw new NotFoundException("Expense claim not found.");
-        if (!string.Equals(entity.Status, from, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException($"Claim must be in {from} status.");
+        if (!DocumentWorkflow.CanTransition(entity.Status, to, Transitions))
+            throw new InvalidOperationException($"Cannot transition claim from '{entity.Status}' to '{to}'.");
         entity.Status = to;
         apply(entity);
         entity.UpdatedBy = userId.ToString();

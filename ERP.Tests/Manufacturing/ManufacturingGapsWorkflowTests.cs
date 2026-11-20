@@ -165,7 +165,8 @@ public class ManufacturingGapsWorkflowTests
                 }
             ]
         }, Tenant, User);
-        await qcSvc.PassAsync(qc.Id, null, Tenant, User);
+        // ERP-FIX-6: pass/fail actor must differ from QC creator
+        await qcSvc.PassAsync(qc.Id, null, Tenant, Guid.NewGuid());
 
         var completed = await orderSvc.CompleteAsync(order.Id!.Value, new CompleteProductionOrderDto
         {

@@ -4,6 +4,15 @@ Append-only session notes for agents and humans. Do not rewrite history; add a n
 
 ---
 
+## 2026-10-21 — WP 1.3 transitions + FIX-5/6 DONE
+
+- ExpenseClaim + ProjectTimesheet: `DocumentWorkflow` maps; FIX-6 blocks creator approve.
+- QualityCheck Pass/Fail: FIX-6 + transition map.
+- LandedCost Post via CanTransition; Draft-only Delete. StockAdjustment Draft-only Delete.
+- ProductionOrder Create forces Draft (Released only from SO line); Update ignores Status.
+- FinanceGap fund/credit/debit Post via Draft→Posted map; advance apply rejects FullyApplied/Cancelled and sets PartiallyApplied.
+- Tests: Fix5Fix6WorkflowTests (ExpenseClaim/Timesheet/LandedCost); ProjectEntityDepth + ManufacturingGaps use separate approver. Wave2 O2C/P2P + Fix5Fix6 green (20). Release build 0 errors.
+
 ## 2026-10-21 — WP 1.2 tenant fail-closed DONE
 
 - Applied audit top targets: StockTransfer, ProductionOrder Create, BOM mutations, Report create/schedule/cancel, Brand/Location/Kit/Reservation/CycleCount, Training/Benefits Create, Invoice Void, Payment untenanted overloads → fail-closed, WarehouseController RequireTenantId on all actions.

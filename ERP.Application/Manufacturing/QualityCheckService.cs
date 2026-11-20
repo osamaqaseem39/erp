@@ -1,3 +1,4 @@
+using ERP.Application.Common;
 using ERP.Domain.Manufacturing;
 using ERP.Infrastructure.Database;
 using ERP.Shared.DTOs.Manufacturing;
@@ -16,6 +17,14 @@ public interface IQualityCheckService
 
 public class QualityCheckService : IQualityCheckService
 {
+    private static readonly IReadOnlyDictionary<string, IReadOnlyCollection<string>> Transitions =
+        new Dictionary<string, IReadOnlyCollection<string>>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Pending"] = ["Passed", "Failed"],
+            ["Passed"] = Array.Empty<string>(),
+            ["Failed"] = Array.Empty<string>()
+        };
+
     private readonly ERPDbContext _db;
 
     public QualityCheckService(ERPDbContext db) => _db = db;
@@ -87,11 +96,15 @@ public class QualityCheckService : IQualityCheckService
     private async Task<QualityCheckDto> SetStatusAsync(
         Guid id, string status, PassFailQualityCheckDto? dto, Guid tenantId, Guid userId)
     {
+        if (tenantId == Guid.Empty) throw new ValidationException("Tenant is required.");
         var entity = await _db.QualityChecks.Include(c => c.Lines)
             .FirstOrDefaultAsync(c => c.Id == id && c.TenantId == tenantId)
             ?? throw new NotFoundException("Quality check not found.");
-        if (!string.Equals(entity.Status, "Pending", StringComparison.OrdinalIgnoreCase))
-            throw new ValidationException($"Quality check is already {entity.Status}.");
+        // ERP-FIX-6: creator cannot pass/fail their own QC
+        if (DocumentWorkflow.IsSameActor(entity.CreatedBy, userId))
+            throw new InvalidOperationException("Creator cannot pass/fail their own quality check.");
+        if (!DocumentWorkflow.CanTransition(entity.Status, status, Transitions))
+            throw new ValidationException($"Cannot transition quality check from '{entity.Status}' to '{status}'.");
 
         entity.Status = status;
         entity.CheckedAt = DateTime.UtcNow;
