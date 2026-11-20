@@ -107,9 +107,10 @@ public class ProductionOrderService : IProductionOrderService
             if (defaultRouting != null) routingId = defaultRouting.Id;
         }
 
-        var status = string.IsNullOrWhiteSpace(dto.Status) ? "Draft" : dto.Status.Trim();
-        if (dto.SalesOrderLineId.HasValue && dto.SalesOrderLineId != Guid.Empty)
-            status = "Released";
+        // ERP-FIX-5: create always starts Draft (or Released when linked from sales order line)
+        var status = dto.SalesOrderLineId.HasValue && dto.SalesOrderLineId != Guid.Empty
+            ? "Released"
+            : "Draft";
 
         var productionOrder = new ProductionOrder
         {
@@ -159,10 +160,7 @@ public class ProductionOrderService : IProductionOrderService
         productionOrder.PlannedEndDate = dto.PlannedEndDate ?? productionOrder.PlannedEndDate;
         productionOrder.Priority = dto.Priority ?? productionOrder.Priority;
         productionOrder.Notes = dto.Notes ?? productionOrder.Notes;
-        if (!string.IsNullOrWhiteSpace(dto.Status)
-            && StartableStatuses.Contains(dto.Status)
-            && StartableStatuses.Contains(productionOrder.Status))
-            productionOrder.Status = dto.Status;
+        // ERP-FIX-5: status changes only via Start/Complete/Cancel/Release — ignore dto.Status
         productionOrder.UpdatedBy = userId.ToString();
         productionOrder.UpdatedAt = DateTime.UtcNow;
 

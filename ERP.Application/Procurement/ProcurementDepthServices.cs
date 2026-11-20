@@ -1,3 +1,4 @@
+using ERP.Application.Common;
 using ERP.Application.Interfaces.Procurement;
 using ERP.Domain.Procurement;
 using ERP.Infrastructure.Database;
@@ -9,6 +10,13 @@ namespace ERP.Application.Procurement;
 
 public class LandedCostVoucherService : ILandedCostVoucherService
 {
+    private static readonly IReadOnlyDictionary<string, IReadOnlyCollection<string>> Transitions =
+        new Dictionary<string, IReadOnlyCollection<string>>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Draft"] = ["Posted"],
+            ["Posted"] = Array.Empty<string>()
+        };
+
     private readonly ILandedCostVoucherRepository _repo;
     private readonly ERPDbContext _db;
 
@@ -98,7 +106,8 @@ public class LandedCostVoucherService : ILandedCostVoucherService
     public async Task<bool> PostAsync(Guid id, Guid tenantId, Guid userId)
     {
         var entity = await _repo.GetByIdAsync(id, tenantId);
-        if (entity == null || !string.Equals(entity.Status, "Draft", StringComparison.OrdinalIgnoreCase))
+        if (entity == null) return false;
+        if (!DocumentWorkflow.CanTransition(entity.Status, "Posted", Transitions))
             return false;
 
         foreach (var line in entity.Lines.Where(l => l.ItemId.HasValue && l.AllocatedAmount > 0))
@@ -141,7 +150,14 @@ public class LandedCostVoucherService : ILandedCostVoucherService
         return await _repo.UpdateAsync(entity);
     }
 
-    public Task<bool> DeleteAsync(Guid id, Guid tenantId) => _repo.DeleteAsync(id, tenantId);
+    public async Task<bool> DeleteAsync(Guid id, Guid tenantId)
+    {
+        var entity = await _repo.GetByIdAsync(id, tenantId);
+        if (entity == null) return false;
+        if (!string.Equals(entity.Status, "Draft", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return await _repo.DeleteAsync(id, tenantId);
+    }
 
     private static LandedCostVoucherDto MapVoucher(LandedCostVoucher e) => new()
     {

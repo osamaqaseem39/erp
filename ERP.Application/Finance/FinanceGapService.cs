@@ -1,3 +1,4 @@
+using ERP.Application.Common;
 using ERP.Application.Interfaces.Finance;
 using ERP.Domain.Finance;
 using ERP.Infrastructure.Database;
@@ -61,6 +62,13 @@ public interface IFinanceGapService
 
 public class FinanceGapService : IFinanceGapService
 {
+    private static readonly IReadOnlyDictionary<string, IReadOnlyCollection<string>> DraftToPosted =
+        new Dictionary<string, IReadOnlyCollection<string>>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Draft"] = ["Posted"],
+            ["Posted"] = Array.Empty<string>()
+        };
+
     private readonly ERPDbContext _db;
     private readonly IAccountingService? _accounting;
 
@@ -309,7 +317,7 @@ public class FinanceGapService : IFinanceGapService
         RequireTenant(tenantId);
         var entity = await _db.FundTransfers.FirstOrDefaultAsync(f => f.Id == id && f.TenantId == tenantId)
             ?? throw new NotFoundException("Fund transfer not found.");
-        if (!string.Equals(entity.Status, "Draft", StringComparison.OrdinalIgnoreCase))
+        if (!DocumentWorkflow.CanTransition(entity.Status, "Posted", DraftToPosted))
             throw new InvalidOperationException("Only Draft fund transfers can be posted.");
         if (entity.Amount <= 0)
             throw new ValidationException("Fund transfer amount must be positive.");
@@ -423,7 +431,7 @@ public class FinanceGapService : IFinanceGapService
         var entity = await _db.CreditMemos.Include(c => c.Lines)
             .FirstOrDefaultAsync(c => c.Id == id && c.TenantId == tenantId)
             ?? throw new NotFoundException("Credit memo not found.");
-        if (!string.Equals(entity.Status, "Draft", StringComparison.OrdinalIgnoreCase))
+        if (!DocumentWorkflow.CanTransition(entity.Status, "Posted", DraftToPosted))
             throw new InvalidOperationException("Only Draft credit memos can be posted.");
         if (entity.Lines.Count == 0 || entity.TotalAmount <= 0)
             throw new ValidationException("Credit memo must have lines and a positive total.");
@@ -546,7 +554,7 @@ public class FinanceGapService : IFinanceGapService
         var entity = await _db.DebitMemos.Include(c => c.Lines)
             .FirstOrDefaultAsync(c => c.Id == id && c.TenantId == tenantId)
             ?? throw new NotFoundException("Debit memo not found.");
-        if (!string.Equals(entity.Status, "Draft", StringComparison.OrdinalIgnoreCase))
+        if (!DocumentWorkflow.CanTransition(entity.Status, "Posted", DraftToPosted))
             throw new InvalidOperationException("Only Draft debit memos can be posted.");
         if (entity.Lines.Count == 0 || entity.TotalAmount <= 0)
             throw new ValidationException("Debit memo must have lines and a positive total.");
@@ -704,17 +712,23 @@ public class FinanceGapService : IFinanceGapService
         {
             var adv = await _db.CustomerAdvances.FirstOrDefaultAsync(a => a.Id == dto.CustomerAdvanceId && a.TenantId == tenantId)
                 ?? throw new NotFoundException("Customer advance not found.");
+            if (string.Equals(adv.Status, "FullyApplied", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(adv.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Cannot apply advance in status '{adv.Status}'.");
             if (dto.AppliedAmount > adv.Balance) throw new ValidationException("Applied amount exceeds advance balance.");
             adv.Balance -= dto.AppliedAmount;
-            if (adv.Balance <= 0) adv.Status = "FullyApplied";
+            adv.Status = adv.Balance <= 0 ? "FullyApplied" : "PartiallyApplied";
         }
         else
         {
             var adv = await _db.VendorAdvances.FirstOrDefaultAsync(a => a.Id == dto.VendorAdvanceId && a.TenantId == tenantId)
                 ?? throw new NotFoundException("Vendor advance not found.");
+            if (string.Equals(adv.Status, "FullyApplied", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(adv.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Cannot apply advance in status '{adv.Status}'.");
             if (dto.AppliedAmount > adv.Balance) throw new ValidationException("Applied amount exceeds advance balance.");
             adv.Balance -= dto.AppliedAmount;
-            if (adv.Balance <= 0) adv.Status = "FullyApplied";
+            adv.Status = adv.Balance <= 0 ? "FullyApplied" : "PartiallyApplied";
         }
 
         if (hasInv)
