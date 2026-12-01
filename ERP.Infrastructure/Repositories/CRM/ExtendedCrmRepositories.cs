@@ -30,6 +30,9 @@ public interface IPriceListRepository
     Task<Guid> CreateAsync(PriceList entity);
     Task<bool> UpdateAsync(PriceList entity);
     Task<bool> DeleteAsync(Guid id, Guid tenantId);
+    Task<List<PriceListItem>> GetItemsAsync(Guid priceListId, Guid tenantId);
+    Task<Dictionary<Guid, int>> GetItemCountsAsync(Guid tenantId);
+    Task ReplaceItemsAsync(Guid priceListId, Guid tenantId, IEnumerable<PriceListItem> items);
 }
 
 public interface ISalesTerritoryRepository
@@ -160,6 +163,33 @@ public class PriceListRepository : IPriceListRepository
 
     public PriceListRepository(ERPDbContext context, ITenantProvider _) => _db = context;
 
+    public async Task<List<PriceListItem>> GetItemsAsync(Guid priceListId, Guid tenantId) =>
+        tenantId == Guid.Empty ? new() : await _db.PriceListItems.AsNoTracking()
+            .Where(x => x.PriceListId == priceListId && x.TenantId == tenantId)
+            .OrderBy(x => x.CreatedAt).ToListAsync();
+
+    public async Task<Dictionary<Guid, int>> GetItemCountsAsync(Guid tenantId) =>
+        tenantId == Guid.Empty ? new() : await _db.PriceListItems.AsNoTracking()
+            .Where(x => x.TenantId == tenantId)
+            .GroupBy(x => x.PriceListId)
+            .Select(g => new { g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.Key, x => x.Count);
+
+    public async Task ReplaceItemsAsync(Guid priceListId, Guid tenantId, IEnumerable<PriceListItem> items)
+    {
+        if (tenantId == Guid.Empty) return;
+        var old = await _db.PriceListItems.Where(x => x.PriceListId == priceListId && x.TenantId == tenantId).ToListAsync();
+        _db.PriceListItems.RemoveRange(old);
+        foreach (var i in items)
+        {
+            i.Id = Guid.NewGuid();
+            i.TenantId = tenantId;
+            i.PriceListId = priceListId;
+            _db.PriceListItems.Add(i);
+        }
+        await _db.SaveChangesAsync();
+    }
+
     public async Task<PriceList?> GetByIdAsync(Guid id, Guid tenantId)
     {
         if (tenantId == Guid.Empty) return null;
@@ -200,6 +230,7 @@ public class PriceListRepository : IPriceListRepository
         if (tenantId == Guid.Empty) return false;
         var e = await _db.PriceLists.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId);
         if (e == null) return false;
+        _db.PriceListItems.RemoveRange(_db.PriceListItems.Where(x => x.PriceListId == id && x.TenantId == tenantId));
         _db.PriceLists.Remove(e);
         return await _db.SaveChangesAsync() > 0;
     }

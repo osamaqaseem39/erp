@@ -213,6 +213,8 @@ public class CustomerService : ICustomerService
             Strn = entity.Strn,
             Cnic = entity.Cnic,
             SalesmanId = entity.SalesmanId,
+            CustomerGroupId = entity.CustomerGroupId,
+            SalesTerritoryId = entity.SalesTerritoryId,
             SalesmanName = entity.Salesman?.FullName,
             Website = entity.Website,
             Notes = entity.Notes,
@@ -263,6 +265,8 @@ public class CustomerService : ICustomerService
             Strn = dto.Strn,
             Cnic = dto.Cnic,
             SalesmanId = dto.SalesmanId,
+            CustomerGroupId = dto.CustomerGroupId,
+            SalesTerritoryId = dto.SalesTerritoryId,
             Website = dto.Website,
             Notes = dto.Notes
         };
@@ -303,6 +307,8 @@ public class CustomerService : ICustomerService
         if (dto.Strn != null) entity.Strn = dto.Strn;
         if (dto.Cnic != null) entity.Cnic = dto.Cnic;
         if (dto.SalesmanId.HasValue) entity.SalesmanId = dto.SalesmanId;
+        entity.CustomerGroupId = dto.CustomerGroupId;
+        entity.SalesTerritoryId = dto.SalesTerritoryId;
         entity.Website = dto.Website;
         entity.Notes = dto.Notes;
     }

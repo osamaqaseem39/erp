@@ -1,12 +1,12 @@
 # ERP Growth Progress
 
-Last updated: 2026-10-21  
+Last updated: 2026-11-20  
 Integration branch: `growth`  
-Current WP: **2.2** (next)  
+Current WP: **2.3** (next)  
 
 ## Summary (written at the end)
 
-_In progress. Phase 0–1 PASS. WP 2.1 DONE. Next: 2.2 permission-filtered shell._
+_In progress. Phase 0–1 PASS. WP 2.1–2.2 DONE. Next: 2.3 real dashboard KPIs._
 
 ## Work packages
 
@@ -24,7 +24,7 @@ _In progress. Phase 0–1 PASS. WP 2.1 DONE. Next: 2.2 permission-filtered shell
 | 1.6 | Finance gap post → real GL | 1 | DONE | 1.1 | *(with 1.1)* | Fund/credit/debit memo set `PostedJournalId` via AccountingService | |
 | 1.7 | TaxTransactions write path | 1 | DONE | 1.6 | *(wp/1.7)* | TaxTransactionService on Invoice/Bill post + credit/debit memos; TAX_SUMMARY has writers; TaxTransactionWriteTests | |
 | 2.1 | frontend-new resource coverage | 2 | DONE | 1.1 | *(wp/2.1)* | Coverage honesty refresh; `npm run build` ok; registry already has GRN/landed/memos/budgets | Low gaps: payroll payslip, 2FA UI |
-| 2.2 | Permission-filtered shell | 2 | TODO | 2.1 | | | |
+| 2.2 | Permission-filtered shell | 2 | DONE | 2.1 | `4374d75` (frontend-new) | permissions.test.ts matrix; shell/nav/cmd/actions gated; build+22 tests | camelCase + API base-path match |
 | 2.3 | Real dashboard KPIs | 2 | TODO | 2.1 | | | |
 | 3.1 | Reports catalog honesty | 3 | TODO | 1.1 | | | Includes implementing/hiding NotSupported stub codes |
 | 3.2 | Exports & schedule worker | 3 | TODO | 3.1 | | | |

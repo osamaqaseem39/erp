@@ -13,4 +13,6 @@ public class Salesman : BaseEntity
     public string? Remarks { get; set; }
     /// <summary>Active | Inactive</summary>
     public string Status { get; set; } = "Active";
+    public Guid? SalesTerritoryId { get; set; }
+    public decimal CommissionPercent { get; set; }
 }

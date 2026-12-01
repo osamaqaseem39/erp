@@ -4,6 +4,8 @@ namespace ERP.Shared.DTOs.CRM;
 
 public class SalesmanDto : BaseDto
 {
+    public Guid? SalesTerritoryId { get; set; }
+    public decimal CommissionPercent { get; set; }
     public string SalesmanCode { get; set; } = string.Empty;
     public string FullName { get; set; } = string.Empty;
     public string? Phone { get; set; }
@@ -16,6 +18,8 @@ public class SalesmanDto : BaseDto
 
 public class CreateSalesmanDto : CreateDto
 {
+    public Guid? SalesTerritoryId { get; set; }
+    public decimal CommissionPercent { get; set; }
     public string? SalesmanCode { get; set; }
     public string FullName { get; set; } = string.Empty;
     public string? Phone { get; set; }
@@ -28,6 +32,8 @@ public class CreateSalesmanDto : CreateDto
 
 public class UpdateSalesmanDto : UpdateDto
 {
+    public Guid? SalesTerritoryId { get; set; }
+    public decimal? CommissionPercent { get; set; }
     public string? SalesmanCode { get; set; }
     public string? FullName { get; set; }
     public string? Phone { get; set; }
@@ -40,6 +46,7 @@ public class UpdateSalesmanDto : UpdateDto
 
 public class CustomerGroupDto : BaseDto
 {
+    public int CustomerCount { get; set; }
     public string GroupName { get; set; } = string.Empty;
     public string? Description { get; set; }
     public decimal DiscountPercentage { get; set; }
@@ -47,6 +54,7 @@ public class CustomerGroupDto : BaseDto
 
 public class CreateCustomerGroupDto : CreateDto
 {
+    public bool IsActive { get; set; } = true;
     public string GroupName { get; set; } = string.Empty;
     public string? Description { get; set; }
     public decimal DiscountPercentage { get; set; }
@@ -54,13 +62,37 @@ public class CreateCustomerGroupDto : CreateDto
 
 public class UpdateCustomerGroupDto : UpdateDto
 {
+    public bool? IsActive { get; set; }
     public string? GroupName { get; set; }
     public string? Description { get; set; }
     public decimal? DiscountPercentage { get; set; }
 }
 
+public class PriceListItemDto
+{
+    public Guid Id { get; set; }
+    public Guid ItemId { get; set; }
+    public string? ItemName { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal MinQuantity { get; set; } = 1;
+    public decimal DiscountPercent { get; set; }
+    public string? Notes { get; set; }
+}
+
+public class CreatePriceListItemDto
+{
+    public Guid ItemId { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal MinQuantity { get; set; } = 1;
+    public decimal DiscountPercent { get; set; }
+    public string? Notes { get; set; }
+}
+
 public class PriceListDto : BaseDto
 {
+    public int ItemCount { get; set; }
+    public List<PriceListItemDto> Items { get; set; } = new();
+    public string CurrencyCode { get; set; } = "PKR";
     public string PriceListName { get; set; } = string.Empty;
     public string? Description { get; set; }
     public DateTime ValidFrom { get; set; }
@@ -70,6 +102,9 @@ public class PriceListDto : BaseDto
 
 public class CreatePriceListDto : CreateDto
 {
+    public List<CreatePriceListItemDto> Items { get; set; } = new();
+    public string CurrencyCode { get; set; } = "PKR";
+    public bool IsActive { get; set; } = true;
     public string PriceListName { get; set; } = string.Empty;
     public string? Description { get; set; }
     public DateTime ValidFrom { get; set; }
@@ -79,6 +114,10 @@ public class CreatePriceListDto : CreateDto
 
 public class UpdatePriceListDto : UpdateDto
 {
+    /// <summary>When sent, replaces every item on the list.</summary>
+    public List<CreatePriceListItemDto>? Items { get; set; }
+    public string? CurrencyCode { get; set; }
+    public bool? IsActive { get; set; }
     public string? PriceListName { get; set; }
     public string? Description { get; set; }
     public DateTime? ValidFrom { get; set; }
@@ -88,6 +127,9 @@ public class UpdatePriceListDto : UpdateDto
 
 public class SalesTerritoryDto : BaseDto
 {
+    public Guid? ParentTerritoryId { get; set; }
+    public int CustomerCount { get; set; }
+    public int SalesmanCount { get; set; }
     public string TerritoryName { get; set; } = string.Empty;
     public string? Description { get; set; }
     public Guid? ManagerId { get; set; }
@@ -95,6 +137,8 @@ public class SalesTerritoryDto : BaseDto
 
 public class CreateSalesTerritoryDto : CreateDto
 {
+    public Guid? ParentTerritoryId { get; set; }
+    public bool IsActive { get; set; } = true;
     public string TerritoryName { get; set; } = string.Empty;
     public string? Description { get; set; }
     public Guid? ManagerId { get; set; }
@@ -102,6 +146,8 @@ public class CreateSalesTerritoryDto : CreateDto
 
 public class UpdateSalesTerritoryDto : UpdateDto
 {
+    public Guid? ParentTerritoryId { get; set; }
+    public bool? IsActive { get; set; }
     public string? TerritoryName { get; set; }
     public string? Description { get; set; }
     public Guid? ManagerId { get; set; }

@@ -130,6 +130,7 @@ public class ERPDbContext : DbContext
     public DbSet<Campaign> Campaigns { get; set; }
     public DbSet<CustomerGroup> CustomerGroups { get; set; }
     public DbSet<PriceList> PriceLists { get; set; }
+    public DbSet<PriceListItem> PriceListItems { get; set; }
     public DbSet<SalesTerritory> SalesTerritories { get; set; }
     public DbSet<Salesman> Salesmen { get; set; }
     public DbSet<ReturnOrder> ReturnOrders { get; set; }
@@ -978,6 +979,9 @@ public class ERPDbContext : DbContext
             entity.Property(e => e.AccountType).IsRequired().HasMaxLength(50);
             entity.Property(e => e.CurrencyCode).HasMaxLength(10);
             entity.Property(e => e.Remarks).HasMaxLength(500);
+            entity.Property(e => e.NormalBalance).HasMaxLength(10);
+            entity.Property(e => e.ControlType).HasMaxLength(30);
+            entity.Property(e => e.SortOrder).HasDefaultValue(0);
             
             entity.HasIndex(e => new { e.TenantId, e.AccountCode }).IsUnique();
             entity.HasIndex(e => new { e.TenantId, e.AccountType });
@@ -993,7 +997,7 @@ public class ERPDbContext : DbContext
         {
             entity.HasKey(e => e.AccountDefaultId);
             entity.Property(e => e.Purpose).IsRequired().HasMaxLength(50);
-            entity.HasIndex(e => new { e.TenantId, e.Purpose }).IsUnique();
+            entity.HasIndex(e => new { e.TenantId, e.Purpose, e.EffectiveFrom }).IsUnique().HasFilter(null);
             entity.HasOne(e => e.Account)
                 .WithMany()
                 .HasForeignKey(e => e.AccountId)
@@ -1010,6 +1014,8 @@ public class ERPDbContext : DbContext
             entity.Property(e => e.ReceivedBy).HasMaxLength(200);
             entity.Property(e => e.InvoiceNumber).HasMaxLength(50);
             entity.Property(e => e.EntityReferenceTable).HasMaxLength(100);
+            entity.Property(e => e.IdempotencyKey).HasMaxLength(100);
+            entity.HasIndex(e => new { e.TenantId, e.IdempotencyKey }).IsUnique().HasFilter("[IdempotencyKey] IS NOT NULL");
             entity.HasIndex(e => new { e.TenantId, e.ChequeNumber });
             entity.HasIndex(e => new { e.TenantId, e.ChequeStatus });
             entity.HasIndex(e => new { e.TenantId, e.InvoiceNumber });
@@ -1825,6 +1831,16 @@ public class ERPDbContext : DbContext
         {
             entity.ToTable("PriceLists");
             entity.HasKey(e => e.Id);
+        });
+
+        modelBuilder.Entity<PriceListItem>(entity =>
+        {
+            entity.ToTable("PriceListItems");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.UnitPrice).HasPrecision(18, 4);
+            entity.Property(e => e.MinQuantity).HasPrecision(18, 4);
+            entity.Property(e => e.DiscountPercent).HasPrecision(5, 2);
+            entity.HasIndex(e => new { e.TenantId, e.PriceListId });
         });
 
         modelBuilder.Entity<SalesTerritory>(entity =>

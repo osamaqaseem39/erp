@@ -4,6 +4,12 @@ Append-only session notes for agents and humans. Do not rewrite history; add a n
 
 ---
 
+## 2026-11-20 — WP 2.2 permission-filtered shell DONE
+
+- `can` / `canModule` / `canResource` / `canResourceAction` with camelCase + API base-path matching (UI module ≠ route module).
+- AppShell, CommandPalette, Dashboard, ModuleOverview, App routes, ResourcePage create/edit/delete/actions gated.
+- Tests: `permissions.test.ts` narrow-role matrix. `npm test` 22 pass; `npm run build` ok. Nested commit `4374d75`.
+
 ## 2026-10-21 — WP 2.1 frontend-new coverage DONE
 
 - Refreshed `FRONTEND_NEW_COVERAGE.md` for GL posts, tax writers, GRN/landed-cost/budgets.
