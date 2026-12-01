@@ -75,6 +75,8 @@ public class CreateJournalDto : CreateDto
     public string? EntityReferenceTable { get; set; }
     /// <summary>Optional linked AR invoice or AP bill id.</summary>
     public Guid? EntityReferenceId { get; set; }
+    /// <summary>Optional; also read from the Idempotency-Key header. Retries with the same key return the first journal.</summary>
+    public string? IdempotencyKey { get; set; }
     /// <summary>Ignored on create — always Draft. Use approve/post endpoints.</summary>
     public string Status { get; set; } = "Draft";
     public bool IsLocked { get; set; } = false;

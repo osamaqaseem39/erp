@@ -13,6 +13,13 @@ public interface IAccountingService
         Guid tenantId, string? accountType = null, bool? isActive = null,
         int? level = null, Guid? parentAccountId = null, bool? postingOnly = null);
     Task<int> SeedDefaultChartOfAccountsAsync(Guid tenantId, Guid userId);
+    Task<ChartOfAccountDeleteCheckDto> CheckChartOfAccountDeleteAsync(Guid accountId, Guid tenantId);
+    Task<bool> SetChartOfAccountStatusAsync(Guid accountId, bool isActive, Guid tenantId, Guid userId);
+    Task<bool> ReorderChartOfAccountsAsync(ReorderChartOfAccountsDto dto, Guid tenantId, Guid userId);
+    Task<AccountTransactionsReportDto?> GetAccountTransactionsAsync(Guid accountId, Guid tenantId, DateTime? fromDate, DateTime? toDate);
+    Task<IEnumerable<GlSummaryNodeDto>> GetGlSummaryAsync(Guid tenantId, DateTime? fromDate, DateTime? toDate);
+    /// <summary>Error text when a manual journal touches a control account, else null.</summary>
+    Task<string?> CheckManualJournalAccountsAsync(IEnumerable<Guid> accountIds, Guid tenantId, Guid? allowedCashOrBank = null);
 
     // Journals
     /// <summary>Last-used cash/bank account and cost center for typed voucher entry.</summary>

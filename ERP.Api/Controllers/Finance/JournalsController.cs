@@ -32,6 +32,11 @@ public class JournalsController : ERP.Api.Abstractions.ControllerBase
     {
         var tenantId = GetTenantId();
         var userId = GetUserId();
+        if (string.IsNullOrWhiteSpace(dto.IdempotencyKey) && Request.Headers.TryGetValue("Idempotency-Key", out var idem))
+            dto.IdempotencyKey = idem.ToString();
+        var lineAccounts = (dto.OffsetLines ?? []).Concat(dto.DebitLines ?? []).Concat(dto.CreditLines ?? []).Select(l => l.AccountId);
+        var control = await _accountingService.CheckManualJournalAccountsAsync(lineAccounts, tenantId, dto.CashOrBankAccountId);
+        if (control != null) return BadRequest(new { error = control });
         var result = await _accountingService.AddJournalAsync(dto, tenantId, userId);
         if (result == Guid.Empty)
             return BadRequest(new { error = "Could not create journal." });
@@ -164,6 +169,8 @@ public class JournalsController : ERP.Api.Abstractions.ControllerBase
     {
         var tenantId = GetTenantId();
         var userId = GetUserId();
+        var control = await _accountingService.CheckManualJournalAccountsAsync([dto.AccountId], tenantId);
+        if (control != null) return BadRequest(new { error = control });
         var result = await _accountingService.AddJournalEntryAsync(dto, id, tenantId, userId);
         if (result == Guid.Empty)
             return BadRequest(new { error = "Could not add journal entry." });

@@ -77,10 +77,11 @@ public class AccountsCoaCpvTests
     {
         await using var db = Db();
         var svc = Svc(db);
-        Assert.Equal(5, await svc.SeedDefaultChartOfAccountsAsync(Tenant, Creator));
+        Assert.True(await svc.SeedDefaultChartOfAccountsAsync(Tenant, Creator) > 40);
         Assert.Equal(0, await svc.SeedDefaultChartOfAccountsAsync(Tenant, Creator));
+        // Assets, Liabilities, Equity, Income, Cost of sales, Operating expenses
         var l1 = (await svc.GetAllChartOfAccountsAsync(Tenant, level: 1)).ToList();
-        Assert.Equal(5, l1.Count);
+        Assert.Equal(6, l1.Count);
     }
 
     [Fact]

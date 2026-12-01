@@ -12,6 +12,12 @@ public class ChartOfAccount : BaseEntity
     public string? CurrencyCode { get; set; }
     public string? Remarks { get; set; }
     public bool IsPostingAllowed { get; set; } = true;
+    /// <summary>Debit or Credit. Defaults from AccountType; override for contra accounts.</summary>
+    public string? NormalBalance { get; set; }
+    /// <summary>Set when the account's detail lives in a subledger (Bank, Cash, Receivables, Payables, Employees, FixedAssets, Inventory, Tax). Manual journals can't post to it.</summary>
+    public string? ControlType { get; set; }
+    /// <summary>Order among siblings in the chart tree.</summary>
+    public int SortOrder { get; set; }
     
     // Navigation properties
     public ChartOfAccount? ParentAccount { get; set; }

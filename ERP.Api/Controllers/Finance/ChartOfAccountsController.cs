@@ -56,9 +56,51 @@ public class ChartOfAccountsController : ERP.Api.Abstractions.ControllerBase
     {
         var tenantId = GetTenantId();
         
+        var check = await _accountingService.CheckChartOfAccountDeleteAsync(accountId, tenantId);
+        if (!check.CanDelete) return BadRequest(new { error = string.Join(" ", check.Reasons), check.Reasons });
         var result = await _accountingService.DeleteChartOfAccountAsync(accountId, tenantId);
         return Ok(new { Success = result });
     }
+
+    /// <summary>Tells the UI in advance whether delete is allowed, and why not.</summary>
+    [HttpGet("{accountId}/delete-check")]
+    [ProducesResponseType(typeof(ChartOfAccountDeleteCheckDto), OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> DeleteCheck(Guid accountId)
+        => Ok(await _accountingService.CheckChartOfAccountDeleteAsync(accountId, GetTenantId()));
+
+    [HttpPost("{accountId}/activate")]
+    [ProducesResponseType(OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> Activate(Guid accountId)
+        => await _accountingService.SetChartOfAccountStatusAsync(accountId, true, GetTenantId(), GetUserId()) ? Ok(new { Success = true }) : NotFound();
+
+    [HttpPost("{accountId}/deactivate")]
+    [ProducesResponseType(OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> Deactivate(Guid accountId)
+        => await _accountingService.SetChartOfAccountStatusAsync(accountId, false, GetTenantId(), GetUserId()) ? Ok(new { Success = true }) : NotFound();
+
+    /// <summary>Reorders siblings; send their ids in the new order.</summary>
+    [HttpPost("reorder")]
+    [ProducesResponseType(OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> Reorder([FromBody] ReorderChartOfAccountsDto dto)
+        => await _accountingService.ReorderChartOfAccountsAsync(dto, GetTenantId(), GetUserId())
+            ? Ok(new { Success = true })
+            : BadRequest(new { error = "All accounts must exist and share the same parent." });
+
+    /// <summary>Posted transactions for one account (group accounts include sub-accounts), with running balance.</summary>
+    [HttpGet("transactions")]
+    [ProducesResponseType(typeof(AccountTransactionsReportDto), OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> Transactions([FromQuery] Guid accountId, [FromQuery] DateTime? fromDate = null, [FromQuery] DateTime? toDate = null)
+    {
+        if (accountId == Guid.Empty) return BadRequest(new { error = "Choose an account." });
+        var report = await _accountingService.GetAccountTransactionsAsync(accountId, GetTenantId(), fromDate, toDate);
+        return report == null ? NotFound() : Ok(report);
+    }
+
+    /// <summary>Chart tree with posted balances rolled up into groups (GL summary).</summary>
+    [HttpGet("summary")]
+    [ProducesResponseType(typeof(IEnumerable<GlSummaryNodeDto>), OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> Summary([FromQuery] DateTime? fromDate = null, [FromQuery] DateTime? toDate = null)
+        => Ok(await _accountingService.GetGlSummaryAsync(GetTenantId(), fromDate, toDate));
 
     [HttpGet("{accountId}")]
     [ProducesResponseType(typeof(ChartOfAccountDto), OpenApiResponseTypes.Ok)]

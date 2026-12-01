@@ -22,7 +22,7 @@ public class AccountDefaultService : IAccountDefaultService
         if (tenantId == Guid.Empty) return Array.Empty<AccountDefaultDto>();
         var list = await _db.AccountDefaults.Include(d => d.Account)
             .Where(d => d.TenantId == tenantId)
-            .OrderBy(d => d.Purpose)
+            .OrderBy(d => d.Purpose).ThenBy(d => d.EffectiveFrom)
             .ToListAsync();
         return list.Select(Map);
     }
@@ -31,7 +31,7 @@ public class AccountDefaultService : IAccountDefaultService
     {
         if (tenantId == Guid.Empty) return null;
         var entity = await _db.AccountDefaults.Include(d => d.Account)
-            .Where(d => d.TenantId == tenantId && d.Purpose == purpose && d.IsActive)
+            .InForce(purpose, tenantId)
             .FirstOrDefaultAsync();
         return entity == null ? null : Map(entity);
     }
@@ -50,8 +50,9 @@ public class AccountDefaultService : IAccountDefaultService
             if (account == null || !account.IsPostingAllowed || !account.IsActive)
                 continue;
 
+            var effective = item.EffectiveFrom?.Date;
             var existing = await _db.AccountDefaults
-                .FirstOrDefaultAsync(d => d.TenantId == tenantId && d.Purpose == item.Purpose);
+                .FirstOrDefaultAsync(d => d.TenantId == tenantId && d.Purpose == item.Purpose && d.EffectiveFrom == effective);
 
             if (existing == null)
             {
@@ -64,6 +65,7 @@ public class AccountDefaultService : IAccountDefaultService
                     Purpose = item.Purpose,
                     AccountId = item.AccountId,
                     IsActive = item.IsActive,
+                    EffectiveFrom = effective,
                     CreatedBy = userId.ToString(),
                     CreatedAt = DateTime.UtcNow
                 });
@@ -91,6 +93,7 @@ public class AccountDefaultService : IAccountDefaultService
         AccountCode = e.Account?.AccountCode,
         AccountName = e.Account?.AccountName,
         IsActive = e.IsActive,
+        EffectiveFrom = e.EffectiveFrom,
         CreatedAt = e.CreatedAt,
         UpdatedAt = e.UpdatedAt
     };
