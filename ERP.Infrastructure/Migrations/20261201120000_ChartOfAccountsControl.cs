@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using ERP.Infrastructure.Database;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -7,40 +8,41 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace ERP.Infrastructure.Migrations;
 
 /// <summary>
-/// Chart of accounts: normal balance (contra accounts), control type (subledger-owned
-/// accounts manual journals can't touch) and sibling sort order. Idempotent.
+/// Chart of accounts control fields, journal idempotency and dated account defaults.
+/// The SQL lives in Database/Schemas/20261201_Finance_GL_Controls.sql, which the startup
+/// script runner also applies; it is idempotent and handles tables in dbo or Finance.
 /// </summary>
 [DbContext(typeof(ERPDbContext))]
 [Migration("20261201120000_ChartOfAccountsControl")]
 public partial class ChartOfAccountsControl : Migration
 {
+    private const string Script = "20261201_Finance_GL_Controls.sql";
+
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.Sql(@"
-IF COL_LENGTH('dbo.ChartOfAccounts', 'NormalBalance') IS NULL
-    ALTER TABLE dbo.ChartOfAccounts ADD NormalBalance nvarchar(10) NULL;
-IF COL_LENGTH('dbo.ChartOfAccounts', 'ControlType') IS NULL
-    ALTER TABLE dbo.ChartOfAccounts ADD ControlType nvarchar(30) NULL;
-IF COL_LENGTH('dbo.ChartOfAccounts', 'SortOrder') IS NULL
-    ALTER TABLE dbo.ChartOfAccounts ADD SortOrder int NOT NULL CONSTRAINT DF_ChartOfAccounts_SortOrder DEFAULT 0;
-");
-        // Backfill normal balance from type, and sort order from code within each parent.
-        migrationBuilder.Sql(@"
-UPDATE dbo.ChartOfAccounts
-SET NormalBalance = CASE WHEN LOWER(AccountType) IN ('asset', 'expense') THEN 'Debit' ELSE 'Credit' END
-WHERE NormalBalance IS NULL;
-
-;WITH o AS (
-    SELECT AccountId, ROW_NUMBER() OVER (PARTITION BY TenantId, ParentAccountId ORDER BY AccountCode) AS rn
-    FROM dbo.ChartOfAccounts
-)
-UPDATE c SET SortOrder = o.rn
-FROM dbo.ChartOfAccounts c JOIN o ON o.AccountId = c.AccountId
-WHERE c.SortOrder = 0;
-");
+        foreach (var batch in Regex.Split(LoadSql(), @"^\s*GO\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase))
+            if (!string.IsNullOrWhiteSpace(batch))
+                migrationBuilder.Sql(batch);
     }
 
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+    }
+
+    private static string LoadSql()
+    {
+        var baseDir = Path.GetDirectoryName(typeof(ChartOfAccountsControl).Assembly.Location) ?? AppContext.BaseDirectory;
+        var cwd = Directory.GetCurrentDirectory();
+        var candidates = new[]
+        {
+            Path.Combine(baseDir, "Database", "Schemas", Script),
+            Path.Combine(baseDir, "..", "..", "..", "..", "ERP.Infrastructure", "Database", "Schemas", Script),
+            Path.Combine(cwd, "ERP.Infrastructure", "Database", "Schemas", Script),
+            Path.Combine(cwd, "Database", "Schemas", Script),
+        };
+        foreach (var c in candidates)
+            if (File.Exists(Path.GetFullPath(c)))
+                return File.ReadAllText(Path.GetFullPath(c));
+        throw new FileNotFoundException($"Schema script not found: {Script}");
     }
 }
