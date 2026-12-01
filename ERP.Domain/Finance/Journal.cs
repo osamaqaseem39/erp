@@ -18,6 +18,8 @@ public class Journal : BaseEntity
     /// <summary>Draft → Approved (Closed UX) → Posted; also Reversed, Cancelled</summary>
     public string Status { get; set; } = "Draft";
     public string JournalNumber { get; set; } = string.Empty;
+    /// <summary>Client-supplied key; a repeated create with the same key returns the existing journal.</summary>
+    public string? IdempotencyKey { get; set; }
     public string? ChequeNumber { get; set; }
     /// <summary>Outstanding | Cleared | Bounced | Cancelled — set when ChequeNumber is present.</summary>
     public string? ChequeStatus { get; set; }

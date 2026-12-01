@@ -1,3 +1,4 @@
+using ERP.Application.Finance;
 using ERP.Application.Common;
 using ERP.Application.Interfaces.Finance;
 using ERP.Application.Interfaces.Procurement;
@@ -267,12 +268,12 @@ public class PurchaseDebitNoteService : IPurchaseDebitNoteService
     {
         if (_accounting == null || _db == null) return Guid.Empty;
 
-        var returnsId = await ResolvePurposeAccountAsync(AccountPurposes.PurchaseReturns, tenantId);
-        var apId = await ResolvePurposeAccountAsync(AccountPurposes.AccountsPayable, tenantId);
+        var returnsId = await ResolvePurposeAccountAsync(AccountPurposes.PurchaseReturns, tenantId, entity.DebitNoteDate == default ? null : entity.DebitNoteDate);
+        var apId = await ResolvePurposeAccountAsync(AccountPurposes.AccountsPayable, tenantId, entity.DebitNoteDate == default ? null : entity.DebitNoteDate);
         if (returnsId == Guid.Empty || apId == Guid.Empty || returnsId == apId)
             return Guid.Empty;
 
-        var inputTaxId = await ResolvePurposeAccountAsync(AccountPurposes.InputTax, tenantId);
+        var inputTaxId = await ResolvePurposeAccountAsync(AccountPurposes.InputTax, tenantId, entity.DebitNoteDate == default ? null : entity.DebitNoteDate);
         var taxAmount = entity.TaxAmount;
         var returnsCredit = entity.SubTotal > 0 ? entity.SubTotal : entity.TotalAmount - Math.Max(0, taxAmount);
         if (inputTaxId == Guid.Empty || taxAmount <= 0)
@@ -332,15 +333,11 @@ public class PurchaseDebitNoteService : IPurchaseDebitNoteService
         return posted == journalId ? journalId : null;
     }
 
-    private async Task<Guid> ResolvePurposeAccountAsync(string purpose, Guid tenantId)
+    private async Task<Guid> ResolvePurposeAccountAsync(string purpose, Guid tenantId, DateTime? asOf = null)
     {
         if (_db == null) return Guid.Empty;
         if (tenantId == Guid.Empty) return Guid.Empty;
-        var mapped = await _db.AccountDefaults.AsNoTracking()
-            .FirstOrDefaultAsync(d =>
-                d.Purpose == purpose
-                && d.IsActive
-                && d.TenantId == tenantId);
+        var mapped = await _db.AccountDefaults.AsNoTracking().InForce(purpose, tenantId, asOf).FirstOrDefaultAsync();
         return mapped?.AccountId ?? Guid.Empty;
     }
 

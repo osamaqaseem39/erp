@@ -443,7 +443,7 @@ public class FinanceGapService : IFinanceGapService
         if (_accounting == null)
             throw new InvalidOperationException("Accounting service is required to post credit memos.");
 
-        var arId = await ResolvePurposeAccountAsync(AccountPurposes.AccountsReceivable, tenantId);
+        var arId = await ResolvePurposeAccountAsync(AccountPurposes.AccountsReceivable, tenantId, entity.MemoDate == default ? null : entity.MemoDate);
         if (arId == Guid.Empty)
             throw new ValidationException("Account default AccountsReceivable is required to post credit memos.");
 
@@ -463,7 +463,7 @@ public class FinanceGapService : IFinanceGapService
         {
             var accountId = line.AccountId is { } a && a != Guid.Empty
                 ? a
-                : await ResolvePurposeAccountAsync(AccountPurposes.SalesReturns, tenantId);
+                : await ResolvePurposeAccountAsync(AccountPurposes.SalesReturns, tenantId, entity.MemoDate == default ? null : entity.MemoDate);
             if (accountId == Guid.Empty)
                 throw new ValidationException("Each credit memo line needs AccountId or SalesReturns default.");
             var amount = line.Amount + line.TaxAmount;
@@ -579,7 +579,7 @@ public class FinanceGapService : IFinanceGapService
         if (_accounting == null)
             throw new InvalidOperationException("Accounting service is required to post debit memos.");
 
-        var apId = await ResolvePurposeAccountAsync(AccountPurposes.AccountsPayable, tenantId);
+        var apId = await ResolvePurposeAccountAsync(AccountPurposes.AccountsPayable, tenantId, entity.MemoDate == default ? null : entity.MemoDate);
         if (apId == Guid.Empty)
             throw new ValidationException("Account default AccountsPayable is required to post debit memos.");
 
@@ -607,7 +607,7 @@ public class FinanceGapService : IFinanceGapService
         {
             var accountId = line.AccountId is { } a && a != Guid.Empty
                 ? a
-                : await ResolvePurposeAccountAsync(AccountPurposes.PurchaseReturns, tenantId);
+                : await ResolvePurposeAccountAsync(AccountPurposes.PurchaseReturns, tenantId, entity.MemoDate == default ? null : entity.MemoDate);
             if (accountId == Guid.Empty)
                 throw new ValidationException("Each debit memo line needs AccountId or PurchaseReturns default.");
             var amount = line.Amount + line.TaxAmount;
@@ -1114,14 +1114,10 @@ public class FinanceGapService : IFinanceGapService
         return row == null ? null : MapIcTransaction(row);
     }
 
-    private async Task<Guid> ResolvePurposeAccountAsync(string purpose, Guid tenantId)
+    private async Task<Guid> ResolvePurposeAccountAsync(string purpose, Guid tenantId, DateTime? asOf = null)
     {
         if (tenantId == Guid.Empty) return Guid.Empty;
-        var mapped = await _db.AccountDefaults.AsNoTracking()
-            .FirstOrDefaultAsync(d =>
-                d.Purpose == purpose
-                && d.IsActive
-                && d.TenantId == tenantId);
+        var mapped = await _db.AccountDefaults.AsNoTracking().InForce(purpose, tenantId, asOf).FirstOrDefaultAsync();
         return mapped?.AccountId ?? Guid.Empty;
     }
 

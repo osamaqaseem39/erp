@@ -38,6 +38,7 @@ public class AccountDefaultDto : BaseDto
     public string? AccountCode { get; set; }
     public string? AccountName { get; set; }
     public bool IsActive { get; set; } = true;
+    public DateTime? EffectiveFrom { get; set; }
 }
 
 public class UpsertAccountDefaultDto
@@ -45,6 +46,8 @@ public class UpsertAccountDefaultDto
     public string Purpose { get; set; } = string.Empty;
     public Guid AccountId { get; set; }
     public bool IsActive { get; set; } = true;
+    /// <summary>Optional start date. A new date adds a mapping (history kept); the same date updates it.</summary>
+    public DateTime? EffectiveFrom { get; set; }
 }
 
 public class UpsertAccountDefaultsDto

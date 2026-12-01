@@ -291,8 +291,8 @@ public class FixedAssetService : IFixedAssetService
         // Post GL: Dr DepreciationExpense / Cr AccumulatedDepreciation (per asset)
         if (_accounting != null)
         {
-            var expenseId = await ResolvePurposeAccountAsync(AccountPurposes.DepreciationExpense, tenantId);
-            var accumId = await ResolvePurposeAccountAsync(AccountPurposes.AccumulatedDepreciation, tenantId);
+            var expenseId = await ResolvePurposeAccountAsync(AccountPurposes.DepreciationExpense, tenantId, end);
+            var accumId = await ResolvePurposeAccountAsync(AccountPurposes.AccumulatedDepreciation, tenantId, end);
             if (expenseId != Guid.Empty && accumId != Guid.Empty && expenseId != accumId)
             {
                 foreach (var (entry, asset, amount) in created)
@@ -309,14 +309,10 @@ public class FixedAssetService : IFixedAssetService
         return true;
     }
 
-    private async Task<Guid> ResolvePurposeAccountAsync(string purpose, Guid tenantId)
+    private async Task<Guid> ResolvePurposeAccountAsync(string purpose, Guid tenantId, DateTime? asOf = null)
     {
         if (tenantId == Guid.Empty) return Guid.Empty;
-        var mapped = await _db.AccountDefaults.AsNoTracking()
-            .FirstOrDefaultAsync(d =>
-                d.Purpose == purpose
-                && d.IsActive
-                && d.TenantId == tenantId);
+        var mapped = await _db.AccountDefaults.AsNoTracking().InForce(purpose, tenantId, asOf).FirstOrDefaultAsync();
         if (mapped != null) return mapped.AccountId;
 
         // Fallback: CoA name/code heuristic so thin installs still post
