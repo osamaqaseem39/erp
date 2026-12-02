@@ -205,7 +205,7 @@ public class AccountingService : IAccountingService
         if (_db != null)
         {
             var q = _db.JournalEntries.AsNoTracking()
-                .Where(e => e.TenantId == tenantId && e.Journal.Status == "Posted");
+                .Where(e => e.TenantId == tenantId && JournalStatuses.InLedger.Contains(e.Journal.Status));
             if (fromDate.HasValue) { var f = fromDate.Value.Date; q = q.Where(e => e.Journal.JournalDate >= f); }
             if (toDate.HasValue) { var t = toDate.Value.Date.AddDays(1); q = q.Where(e => e.Journal.JournalDate < t); }
             sums = (await q.GroupBy(e => e.AccountId)
@@ -260,7 +260,7 @@ public class AccountingService : IAccountingService
         decimal Signed(decimal dr, decimal cr) => normal == "Credit" ? cr - dr : dr - cr;
 
         var posted = _db.JournalEntries.AsNoTracking()
-            .Where(e => e.TenantId == tenantId && ids.Contains(e.AccountId) && e.Journal.Status == "Posted");
+            .Where(e => e.TenantId == tenantId && ids.Contains(e.AccountId) && JournalStatuses.InLedger.Contains(e.Journal.Status));
         var from = fromDate?.Date;
         var toExcl = toDate?.Date.AddDays(1);
 
@@ -572,6 +572,15 @@ public class AccountingService : IAccountingService
             }
         }
 
+        if (_db != null && isTypedCashBank)
+        {
+            foreach (var line in offsetLines)
+            {
+                var error = await AnalyticService.ValidateAsync(_db, tenantId, line.AnalyticDistribution);
+                if (error != null) throw new ERP.Shared.Exceptions.ValidationException(error);
+            }
+        }
+
         var id = Guid.NewGuid();
         var entity = new Journal
         {
@@ -611,10 +620,11 @@ public class AccountingService : IAccountingService
                 // Payment: Dr expense/personal; Receipt: Cr income/AR
                 var debit = isPayment ? line.Amount : 0m;
                 var credit = isReceipt ? line.Amount : 0m;
+                var lineId = Guid.NewGuid();
                 await _journals.AddEntryAsync(new JournalEntry
                 {
-                    Id = Guid.NewGuid(),
-                    EntryId = Guid.NewGuid(),
+                    Id = lineId,
+                    EntryId = lineId,
                     JournalId = created.JournalId,
                     TenantId = tenantId,
                     AccountId = line.AccountId,
@@ -627,6 +637,11 @@ public class AccountingService : IAccountingService
                     CreatedAt = DateTime.UtcNow
                 });
                 total += line.Amount;
+                if (_db != null && line.AnalyticDistribution is { Count: > 0 })
+                {
+                    await AnalyticService.ReplaceAsync(_db, tenantId, created.JournalId, lineId, line.AnalyticDistribution);
+                    await _db.SaveChangesAsync();
+                }
             }
 
             // Payment: Cr cash/bank; Receipt: Dr cash/bank
@@ -796,7 +811,14 @@ public class AccountingService : IAccountingService
         var entity = await _journals.GetByIdAsync(journalId, tenantId);
         if (entity == null) return null;
         var entries = await _journals.GetEntriesByJournalIdAsync(entity.JournalId, tenantId);
-        return MapJournal(entity, entries);
+        var dto = MapJournal(entity, entries);
+        if (_db != null && dto.JournalEntries is { Count: > 0 })
+        {
+            var splits = await new AnalyticService(_db).GetDistributionsAsync(tenantId, entity.JournalId);
+            foreach (var line in dto.JournalEntries)
+                if (splits.TryGetValue(line.EntryId, out var list)) line.AnalyticDistribution = list;
+        }
+        return dto;
     }
 
     public async Task<(IEnumerable<JournalDto> Journals, int TotalCount)> SearchJournalsAsync(JournalQuery query)
@@ -819,6 +841,8 @@ public class AccountingService : IAccountingService
         if (dto.Debit < 0 || dto.Credit < 0) return Guid.Empty;
         if (dto.Debit == 0 && dto.Credit == 0) return Guid.Empty;
         if (dto.Debit > 0 && dto.Credit > 0) return Guid.Empty;
+        if (_db != null && await AnalyticService.ValidateAsync(_db, tenantId, dto.AnalyticDistribution) != null)
+            return Guid.Empty;
 
         var entryId = Guid.NewGuid();
         var entry = new JournalEntry
@@ -840,6 +864,11 @@ public class AccountingService : IAccountingService
             CreatedAt = DateTime.UtcNow
         };
         var created = await _journals.AddEntryAsync(entry);
+        if (_db != null && dto.AnalyticDistribution is { Count: > 0 })
+        {
+            await AnalyticService.ReplaceAsync(_db, tenantId, journal.JournalId, created.EntryId, dto.AnalyticDistribution);
+            await _db.SaveChangesAsync();
+        }
         return created.EntryId;
     }
 
@@ -865,8 +894,16 @@ public class AccountingService : IAccountingService
 
         if (entry.Debit > 0 && entry.Credit > 0) return Guid.Empty;
         if (entry.Debit == 0 && entry.Credit == 0) return Guid.Empty;
+        if (_db != null && dto.AnalyticDistribution != null
+            && await AnalyticService.ValidateAsync(_db, tenantId, dto.AnalyticDistribution) != null)
+            return Guid.Empty;
 
         await _journals.UpdateEntryAsync(entry);
+        if (_db != null && dto.AnalyticDistribution != null)
+        {
+            await AnalyticService.ReplaceAsync(_db, tenantId, entry.JournalId, entry.EntryId, dto.AnalyticDistribution);
+            await _db.SaveChangesAsync();
+        }
         return entry.EntryId;
     }
 
@@ -1219,7 +1256,7 @@ public class AccountingService : IAccountingService
     {
         var day = date.Date;
         var journals = (await _journals.GetAllAsync(
-            tenantId, status: "Posted", fromDate: day, toDate: day, pageNumber: 1, pageSize: 10_000)).ToList();
+            tenantId, status: JournalStatuses.Ledger, fromDate: day, toDate: day, pageNumber: 1, pageSize: 10_000)).ToList();
 
         var byType = journals
             .GroupBy(j => j.JournalType)
@@ -1257,7 +1294,7 @@ public class AccountingService : IAccountingService
     {
         var types = new[] { "CashPayment", "CashReceipt", "BankPayment", "BankReceipt" };
         var journals = (await _journals.GetAllAsync(
-            tenantId, status: "Posted", fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000))
+            tenantId, status: JournalStatuses.Ledger, fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000))
             .Where(j => types.Contains(j.JournalType, StringComparer.OrdinalIgnoreCase))
             .ToList();
 
@@ -1293,7 +1330,7 @@ public class AccountingService : IAccountingService
         var cashIds = new HashSet<Guid>();
         // Include accounts used as CashOrBankAccountId on posted cash/bank vouchers in range + opening
         var typed = (await _journals.GetAllAsync(
-            tenantId, status: "Posted", fromDate: null, toDate: toDate, pageNumber: 1, pageSize: 50_000))
+            tenantId, status: JournalStatuses.Ledger, fromDate: null, toDate: toDate, pageNumber: 1, pageSize: 50_000))
             .Where(j => IsPaymentVoucher(j.JournalType) || IsReceiptVoucher(j.JournalType))
             .ToList();
         foreach (var j in typed.Where(j => j.CashOrBankAccountId.HasValue))
@@ -1341,7 +1378,7 @@ public class AccountingService : IAccountingService
         Guid tenantId, DateTime fromDate, DateTime toDate)
     {
         var journals = (await _journals.GetAllAsync(
-            tenantId, status: "Posted", fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000)).ToList();
+            tenantId, status: JournalStatuses.Ledger, fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000)).ToList();
 
         var lines = journals
             .GroupBy(j => new { j.JournalDate.Year, j.JournalDate.Month, j.JournalType })
@@ -1377,7 +1414,7 @@ public class AccountingService : IAccountingService
         foreach (var type in types)
         {
             var journals = (await _journals.GetAllAsync(
-                tenantId, journalType: type, status: "Posted",
+                tenantId, journalType: type, status: JournalStatuses.Ledger,
                 fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000)).ToList();
             if (journals.Count == 0) continue;
 
@@ -1597,7 +1634,7 @@ public class AccountingService : IAccountingService
         Guid tenantId, DateTime? fromDate, DateTime? toDate)
     {
         var journals = (await _journals.GetAllAsync(
-            tenantId, status: "Posted", fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000)).ToList();
+            tenantId, status: JournalStatuses.Ledger, fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000)).ToList();
 
         var result = new List<(Journal, JournalEntry)>();
         foreach (var j in journals)

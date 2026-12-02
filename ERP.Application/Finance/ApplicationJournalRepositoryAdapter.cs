@@ -47,7 +47,9 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
         var q = _db.Journals.Include(j => j.JournalEntries).AsQueryable();
         if (tenantId != Guid.Empty) q = q.Where(j => j.TenantId == tenantId);
         if (!string.IsNullOrWhiteSpace(journalType)) q = q.Where(j => j.JournalType == journalType);
-        if (!string.IsNullOrWhiteSpace(status)) q = q.Where(j => j.Status == status);
+        if (string.Equals(status, JournalStatuses.Ledger, StringComparison.OrdinalIgnoreCase))
+            q = q.Where(j => JournalStatuses.InLedger.Contains(j.Status));
+        else if (!string.IsNullOrWhiteSpace(status)) q = q.Where(j => j.Status == status);
         if (fromDate.HasValue) q = q.Where(j => j.JournalDate >= fromDate);
         if (toDate.HasValue) q = q.Where(j => j.JournalDate <= toDate);
         return await q.OrderByDescending(j => j.JournalDate)
@@ -66,7 +68,9 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
         var q = _db.Journals.AsQueryable();
         if (tenantId != Guid.Empty) q = q.Where(j => j.TenantId == tenantId);
         if (!string.IsNullOrWhiteSpace(journalType)) q = q.Where(j => j.JournalType == journalType);
-        if (!string.IsNullOrWhiteSpace(status)) q = q.Where(j => j.Status == status);
+        if (string.Equals(status, JournalStatuses.Ledger, StringComparison.OrdinalIgnoreCase))
+            q = q.Where(j => JournalStatuses.InLedger.Contains(j.Status));
+        else if (!string.IsNullOrWhiteSpace(status)) q = q.Where(j => j.Status == status);
         if (fromDate.HasValue) q = q.Where(j => j.JournalDate >= fromDate);
         if (toDate.HasValue) q = q.Where(j => j.JournalDate <= toDate);
         return await q.CountAsync();
@@ -251,12 +255,21 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
         };
         _db.Journals.Add(reversal);
 
+        var splits = await _db.JournalEntryAnalytics.AsNoTracking()
+            .Where(a => a.TenantId == tenantId && a.JournalId == original.JournalId).ToListAsync();
         foreach (var e in entries)
         {
+            var revLineId = Guid.NewGuid();
+            foreach (var split in splits.Where(a => a.EntryId == e.EntryId))
+                _db.JournalEntryAnalytics.Add(new JournalEntryAnalytic
+                {
+                    TenantId = tenantId, JournalId = revId, EntryId = revLineId,
+                    Dimension = split.Dimension, TargetId = split.TargetId, Percentage = split.Percentage
+                });
             _db.JournalEntries.Add(new JournalEntry
             {
-                Id = Guid.NewGuid(),
-                EntryId = Guid.NewGuid(),
+                Id = revLineId,
+                EntryId = revLineId,
                 JournalId = revId,
                 TenantId = tenantId,
                 AccountId = e.AccountId,
@@ -366,7 +379,7 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
         var q = from e in _db.JournalEntries
                 join j in _db.Journals on e.JournalId equals j.JournalId
                 where e.AccountId == accountId
-                      && j.Status == "Posted"
+                      && JournalStatuses.InLedger.Contains(j.Status)
                 select e;
         if (tenantId != Guid.Empty) q = q.Where(e => e.TenantId == tenantId);
         if (fromDate.HasValue) q = q.Where(e => e.EntryDate >= fromDate);

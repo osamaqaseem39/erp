@@ -104,6 +104,9 @@ public class ERPDbContext : DbContext
     public DbSet<TaxGroup> TaxGroups { get; set; }
     public DbSet<TaxGroupLine> TaxGroupLines { get; set; }
     public DbSet<AssetCategory> AssetCategories { get; set; }
+    public DbSet<FollowupLevel> FollowupLevels { get; set; }
+    public DbSet<CustomerFollowup> CustomerFollowups { get; set; }
+    public DbSet<JournalEntryAnalytic> JournalEntryAnalytics { get; set; }
     public DbSet<AssetDisposal> AssetDisposals { get; set; }
     public DbSet<AssetTransfer> AssetTransfers { get; set; }
     public DbSet<BankReconciliationLine> BankReconciliationLines { get; set; }
@@ -1050,6 +1053,31 @@ public class ERPDbContext : DbContext
             entity.HasIndex(e => new { e.TenantId, e.CostCenterCode }).IsUnique();
         });
 
+        modelBuilder.Entity<JournalEntryAnalytic>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Dimension).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Percentage).HasPrecision(9, 4);
+            entity.HasIndex(e => new { e.TenantId, e.EntryId });
+            entity.HasIndex(e => new { e.TenantId, e.Dimension, e.TargetId });
+        });
+        modelBuilder.Entity<FollowupLevel>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Action).HasMaxLength(200);
+            entity.Property(e => e.MessageTemplate).HasMaxLength(2000);
+            entity.HasIndex(e => new { e.TenantId, e.DaysOverdue });
+        });
+        modelBuilder.Entity<CustomerFollowup>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.LevelName).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.OverdueAmount).HasPrecision(18, 2);
+            entity.Property(e => e.Note).HasMaxLength(2000);
+            entity.HasIndex(e => new { e.TenantId, e.CustomerId, e.FollowupDate });
+        });
+
         // Configure FixedAsset
         modelBuilder.Entity<FixedAsset>(entity =>
         {
@@ -1059,6 +1087,9 @@ public class ERPDbContext : DbContext
             entity.Property(e => e.AssetCategory).IsRequired().HasMaxLength(100);
             entity.Property(e => e.PurchaseCost).HasPrecision(18, 2);
             entity.Property(e => e.CurrentValue).HasPrecision(18, 2);
+            entity.Property(e => e.SalvageValue).HasPrecision(18, 2);
+            entity.Property(e => e.DepreciationRate).HasPrecision(9, 4);
+            entity.Property(e => e.DepreciationMethod).HasMaxLength(30);
             entity.Property(e => e.Status).IsRequired().HasMaxLength(50);
             entity.Property(e => e.CurrencyCode).IsRequired().HasMaxLength(10);
             
