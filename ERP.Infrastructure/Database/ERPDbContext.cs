@@ -1962,6 +1962,7 @@ public class ERPDbContext : DbContext
         {
             entity.ToTable("AccountingPeriods", "Finance");
             entity.HasKey(e => e.Id);
+            entity.Property(e => e.CloseReason).HasMaxLength(512);
             entity.HasIndex(e => new { e.TenantId, e.StartDate, e.EndDate });
         });
         modelBuilder.Entity<ChequeBook>(entity =>

@@ -28,6 +28,28 @@ public class AccountingPeriodsController : ERP.Api.Abstractions.ControllerBase
     public async Task<IActionResult> List([FromQuery] Guid? fiscalYearId = null) =>
         Ok(await _service.ListAsync(HttpContext.RequireTenantId(), fiscalYearId));
 
+    /// <summary>Twelve months of a year with Open/Closed status, for the period-close grid.</summary>
+    [HttpGet("year/{year:int}")]
+    [ProducesResponseType(typeof(IEnumerable<PeriodMonthDto>), OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> Year(int year) =>
+        Ok(await _service.GetYearAsync(year, HttpContext.RequireTenantId()));
+
+    /// <summary>Close a calendar month. Postings dated in it are then refused (admins can still backdate).</summary>
+    [HttpPost("lock")]
+    [ProducesResponseType(typeof(PeriodMonthDto), OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> Lock([FromBody] PeriodLockDto dto) =>
+        Ok(await _service.LockMonthAsync(dto, HttpContext.RequireTenantId(), User.RequireUserId()));
+
+    /// <summary>Reopen a calendar month. Admin only.</summary>
+    [HttpPost("unlock")]
+    [ProducesResponseType(typeof(PeriodMonthDto), OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> Unlock([FromBody] PeriodLockDto dto)
+    {
+        if (!User.IsSuperAdmin() && !User.IsInRole("Admin"))
+            return StatusCode(403, new ERP.Shared.DTOs.ApiError { Status = 403, ErrorCode = ERP.Shared.DTOs.ApiErrorCodes.Forbidden, Message = "Only an admin can reopen a closed month." });
+        return Ok(await _service.UnlockMonthAsync(dto, HttpContext.RequireTenantId(), User.RequireUserId()));
+    }
+
     [HttpGet("{id:guid}")]
     [ProducesResponseType(typeof(AccountingPeriodDto), OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> Get(Guid id)

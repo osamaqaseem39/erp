@@ -61,6 +61,29 @@ public class AccountingPeriodDto
     public bool IsLocked { get; set; }
     public DateTime? ClosedAt { get; set; }
     public Guid? ClosedBy { get; set; }
+    public string? CloseReason { get; set; }
+}
+
+/// <summary>Lock or unlock one calendar month; the period is created if it does not exist yet.</summary>
+public class PeriodLockDto
+{
+    public int Year { get; set; }
+    public int Month { get; set; }
+    public string? Reason { get; set; }
+}
+
+/// <summary>One calendar month on the period-close grid.</summary>
+public class PeriodMonthDto
+{
+    public int Year { get; set; }
+    public int Month { get; set; }
+    public Guid? PeriodId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Status { get; set; } = "Open";
+    public DateTime? ClosedAt { get; set; }
+    public Guid? ClosedBy { get; set; }
+    public string? CloseReason { get; set; }
+    public int JournalCount { get; set; }
 }
 
 public class CreateAccountingPeriodDto

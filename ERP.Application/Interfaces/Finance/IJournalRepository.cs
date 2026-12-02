@@ -14,7 +14,7 @@ public interface IJournalRepository
     Task<bool> IsLockedAsync(Guid journalId, Guid tenantId);
     Task<bool> PostJournalAsync(Guid journalId, Guid tenantId, Guid postedBy, bool allowPostWithoutApprove = true);
     Task<bool> UnpostJournalAsync(Guid journalId, Guid tenantId, Guid unpostedBy);
-    Task<bool> ReverseJournalAsync(Guid journalId, Guid tenantId, Guid reversedBy, string? reversalReason = null);
+    Task<bool> ReverseJournalAsync(Guid journalId, Guid tenantId, Guid reversedBy, string? reversalReason = null, DateTime? reversalDate = null);
     
     // Journal Entries
     Task<IEnumerable<JournalEntry>> GetEntriesByJournalIdAsync(Guid journalId, Guid tenantId);

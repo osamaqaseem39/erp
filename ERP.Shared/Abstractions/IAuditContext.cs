@@ -9,4 +9,6 @@ public interface IAuditContext
     string? UserAgent { get; }
     /// <summary>SuperAdmin works across tenants and is exempt from the tenant write guard.</summary>
     bool IsSuperAdmin { get; }
+    /// <summary>May post into a closed accounting period (admin backdate).</summary>
+    bool CanBackdate => IsSuperAdmin;
 }

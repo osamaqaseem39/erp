@@ -2,6 +2,8 @@ using ERP.Application.Core.Settings;
 using ERP.Application.Interfaces.Finance;
 using ERP.Domain.Finance;
 using ERP.Infrastructure.Database;
+using ERP.Shared.Abstractions;
+using ERP.Shared.Exceptions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ERP.Application.Finance;
@@ -11,13 +13,16 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
     private readonly ERPDbContext _db;
     private readonly ICoreSettingsService? _settings;
     private readonly IBudgetEnforcementService? _budgetEnforcement;
+    private readonly IAuditContext? _caller;
 
     public ApplicationJournalRepositoryAdapter(
         ERPDbContext db,
         ICoreSettingsService? settings = null,
-        IBudgetEnforcementService? budgetEnforcement = null)
+        IBudgetEnforcementService? budgetEnforcement = null,
+        IAuditContext? caller = null)
     {
         _db = db;
+        _caller = caller;
         _settings = settings;
         _budgetEnforcement = budgetEnforcement;
     }
@@ -132,6 +137,9 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
 
         if (!await IsJournalBalancedAsync(journal.JournalId, tenantId)) return false;
 
+        await PeriodGuard.EnsureOpenAsync(_db, tenantId, journal.JournalDate, CanBackdate);
+        await EnsurePostableAccountsAsync(journal.JournalId, tenantId);
+
         if (_settings != null)
         {
             var requirePeriodRaw = await _settings.GetValueAsync(SettingsCatalog.RequireOpenPeriodKey);
@@ -188,6 +196,7 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
         var journal = await GetByIdAsync(journalId, tenantId);
         if (journal == null) return false;
         if (!string.Equals(journal.Status, "Posted", StringComparison.OrdinalIgnoreCase)) return false;
+        await PeriodGuard.EnsureOpenAsync(_db, tenantId, journal.JournalDate, CanBackdate);
 
         journal.Status = "Draft";
         journal.PostedAt = null;
@@ -202,11 +211,15 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
         return true;
     }
 
-    public async Task<bool> ReverseJournalAsync(Guid journalId, Guid tenantId, Guid reversedBy, string? reversalReason = null)
+    public async Task<bool> ReverseJournalAsync(Guid journalId, Guid tenantId, Guid reversedBy, string? reversalReason = null, DateTime? reversalDate = null)
     {
         var original = await GetByIdAsync(journalId, tenantId);
         if (original == null) return false;
         if (!string.Equals(original.Status, "Posted", StringComparison.OrdinalIgnoreCase)) return false;
+        var revDate = (reversalDate ?? DateTime.UtcNow).Date;
+        if (revDate < original.JournalDate.Date)
+            throw new ValidationException("A reversal cannot be dated before the journal it reverses.");
+        await PeriodGuard.EnsureOpenAsync(_db, tenantId, revDate, CanBackdate);
 
         var entries = (await GetEntriesByJournalIdAsync(original.JournalId, tenantId)).ToList();
         if (entries.Count == 0) return false;
@@ -219,7 +232,7 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
             TenantId = tenantId,
             JournalType = original.JournalType,
             ReferenceNo = $"REV-{original.JournalNumber}",
-            JournalDate = DateTime.UtcNow.Date,
+            JournalDate = revDate,
             Description = string.IsNullOrWhiteSpace(reversalReason)
                 ? $"Reversal of {original.JournalNumber}"
                 : $"Reversal of {original.JournalNumber}: {reversalReason}",
@@ -254,7 +267,7 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
                 Narration = $"Reversal: {e.Narration}",
                 EntityReferenceTable = "Journal",
                 EntityReferenceId = original.JournalId,
-                EntryDate = DateTime.UtcNow,
+                EntryDate = revDate,
                 Reference = original.JournalNumber,
                 CreatedAt = DateTime.UtcNow,
                 CreatedBy = reversedBy
@@ -266,6 +279,25 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
         original.UpdatedBy = reversedBy.ToString();
         await _db.SaveChangesAsync();
         return true;
+    }
+
+    private bool CanBackdate => _caller?.CanBackdate == true;
+
+    /// <summary>Every line must hit an active posting account (not a group, not deactivated).</summary>
+    private async Task EnsurePostableAccountsAsync(Guid journalId, Guid tenantId)
+    {
+        var accountIds = await _db.JournalEntries.AsNoTracking()
+            .Where(e => e.JournalId == journalId).Select(e => e.AccountId).Distinct().ToListAsync();
+        if (accountIds.Count == 0) return;
+        var bad = await _db.ChartOfAccounts.AsNoTracking()
+            .Where(a => a.TenantId == tenantId && accountIds.Contains(a.AccountId)
+                && (!a.IsActive || !a.IsPostingAllowed
+                    || _db.ChartOfAccounts.Any(c => c.TenantId == tenantId && c.ParentAccountId == a.AccountId && c.IsActive)))
+            .Select(a => a.AccountCode + " " + a.AccountName)
+            .ToListAsync();
+        if (bad.Count > 0)
+            throw new ValidationException(
+                "These accounts are groups or inactive and cannot receive postings: " + string.Join(", ", bad));
     }
 
     public async Task<IEnumerable<JournalEntry>> GetEntriesByJournalIdAsync(Guid journalId, Guid tenantId)

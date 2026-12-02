@@ -29,6 +29,11 @@ public static class ApiErrorMapper
                 Errors = v.FieldErrors?.ToDictionary(e => e.Key, e => e.Value)
                     ?? (v.Errors.Count > 0 ? new Dictionary<string, string[]> { [""] = v.Errors.ToArray() } : null),
             },
+            MissingMappingException mm => new ApiError
+            {
+                Status = mm.StatusCode, ErrorCode = mm.ErrorCode, Message = mm.Message,
+                Errors = new Dictionary<string, string[]> { ["purpose"] = [mm.Purpose] },
+            },
             ERPException erp => new ApiError { Status = erp.StatusCode, ErrorCode = erp.ErrorCode, Message = erp.Message },
             UnauthorizedAccessException => new ApiError
             {

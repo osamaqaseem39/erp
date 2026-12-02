@@ -131,6 +131,12 @@ public class JournalsController : ERP.Api.Abstractions.ControllerBase
         return Ok(new { JournalId = result });
     }
 
+    /// <summary>Journals produced by a business document, e.g. ?table=Invoices&amp;id=…</summary>
+    [HttpGet("for-source")]
+    [ProducesResponseType(typeof(IEnumerable<JournalSourceLinkDto>), OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> ForSource([FromQuery] string table, [FromQuery] Guid id) =>
+        Ok(await _accountingService.GetJournalsForSourceAsync(table, id, GetTenantId()));
+
     [HttpPost("{id}/reverse")]
     [ProducesResponseType(OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> Reverse(Guid id, [FromBody] ReverseJournalDto dto)
@@ -138,7 +144,7 @@ public class JournalsController : ERP.Api.Abstractions.ControllerBase
         var tenantId = GetTenantId();
         var userId = GetUserId();
         var reason = dto.ReversalReason ?? dto.Reason;
-        var result = await _accountingService.ReverseJournalAsync(id, tenantId, userId, reason);
+        var result = await _accountingService.ReverseJournalAsync(id, tenantId, userId, reason, dto.Date);
         if (result == Guid.Empty)
             return BadRequest(new { error = "Cannot reverse journal." });
         return Ok(new { JournalId = result });

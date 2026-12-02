@@ -165,11 +165,14 @@ public class SettingsToggleTests
             AccountId = cashId, Debit = 0, Credit = 10
         }, journalId, Tenant, Approver);
 
-        Assert.Equal(Guid.Empty, await accounting.PostJournalAsync(journalId, Tenant, Approver, allowPostWithoutApprove: true));
+        // A closed month always refuses postings, with a clear reason.
+        await Assert.ThrowsAsync<ERP.Shared.Exceptions.PeriodClosedException>(() =>
+            accounting.PostJournalAsync(journalId, Tenant, Approver, allowPostWithoutApprove: true));
     }
 
+    /// <summary>With the setting off, a date outside every defined period still posts; only closed months block.</summary>
     [Fact]
-    public async Task RequireOpenPeriod_WhenOff_AllowsPostEvenIfPeriodsClosed()
+    public async Task RequireOpenPeriod_WhenOff_AllowsPostOutsideDefinedPeriods()
     {
         await using var db = Db();
         var expenseId = Guid.NewGuid();
@@ -189,9 +192,9 @@ public class SettingsToggleTests
         {
             Id = Guid.NewGuid(),
             TenantId = Tenant,
-            Name = "Jan",
-            StartDate = new DateTime(2026, 1, 1),
-            EndDate = new DateTime(2026, 1, 31),
+            Name = "Feb",
+            StartDate = new DateTime(2026, 2, 1),
+            EndDate = new DateTime(2026, 2, 28),
             Status = "Closed",
             IsActive = true
         });

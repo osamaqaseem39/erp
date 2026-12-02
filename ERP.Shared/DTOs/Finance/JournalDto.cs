@@ -170,3 +170,14 @@ public class JournalQuery
 // Aliases for interface compatibility
 public class JournalCreateDto : CreateJournalDto { }
 public class JournalUpdateDto : UpdateJournalDto { }
+/// <summary>A journal linked to a business document (for the document's "Journal" link).</summary>
+public class JournalSourceLinkDto
+{
+    public Guid JournalId { get; set; }
+    public string JournalNumber { get; set; } = string.Empty;
+    public DateTime JournalDate { get; set; }
+    public string? Description { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public decimal TotalDebit { get; set; }
+    public Guid? ReversedFromJournalId { get; set; }
+}

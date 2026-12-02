@@ -12,4 +12,5 @@ public class AccountingPeriod : BaseEntity
     public bool IsLocked { get; set; }
     public DateTime? ClosedAt { get; set; }
     public Guid? ClosedBy { get; set; }
+    public string? CloseReason { get; set; }
 }

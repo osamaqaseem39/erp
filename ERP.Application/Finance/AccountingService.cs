@@ -756,10 +756,39 @@ public class AccountingService : IAccountingService
         return ok ? journalId : Guid.Empty;
     }
 
-    public async Task<Guid> ReverseJournalAsync(Guid journalId, Guid tenantId, Guid reversedBy, string? reversalReason = null)
+    public async Task<Guid> ReverseJournalAsync(Guid journalId, Guid tenantId, Guid reversedBy, string? reversalReason = null, DateTime? reversalDate = null)
     {
-        var ok = await _journals.ReverseJournalAsync(journalId, tenantId, reversedBy, reversalReason);
+        var ok = await _journals.ReverseJournalAsync(journalId, tenantId, reversedBy, reversalReason, reversalDate);
         return ok ? journalId : Guid.Empty;
+    }
+
+    public async Task<IReadOnlyList<JournalSourceLinkDto>> GetJournalsForSourceAsync(string sourceTable, Guid sourceId, Guid tenantId)
+    {
+        if (_db == null || tenantId == Guid.Empty || sourceId == Guid.Empty || string.IsNullOrWhiteSpace(sourceTable))
+            return Array.Empty<JournalSourceLinkDto>();
+        var direct = _db.Journals.AsNoTracking()
+            .Where(j => j.TenantId == tenantId && j.EntityReferenceTable == sourceTable && j.EntityReferenceId == sourceId)
+            .Select(j => j.JournalId);
+        var viaLines = _db.JournalEntries.AsNoTracking()
+            .Where(e => e.TenantId == tenantId && e.EntityReferenceTable == sourceTable && e.EntityReferenceId == sourceId)
+            .Select(e => e.JournalId);
+        var ids = await direct.Union(viaLines).Distinct().ToListAsync();
+        // Include reversals of those journals so the document shows its full history.
+        return await _db.Journals.AsNoTracking()
+            .Where(j => j.TenantId == tenantId && (ids.Contains(j.JournalId)
+                || (j.ReversedFromJournalId != null && ids.Contains(j.ReversedFromJournalId.Value))))
+            .OrderByDescending(j => j.JournalDate).ThenByDescending(j => j.CreatedAt)
+            .Select(j => new JournalSourceLinkDto
+            {
+                JournalId = j.JournalId,
+                JournalNumber = j.JournalNumber,
+                JournalDate = j.JournalDate,
+                Description = j.Description,
+                Status = j.Status,
+                TotalDebit = j.TotalDebit,
+                ReversedFromJournalId = j.ReversedFromJournalId,
+            })
+            .ToListAsync();
     }
 
     public async Task<JournalDto?> GetJournalByIdAsync(Guid journalId, Guid tenantId)

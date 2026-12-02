@@ -445,7 +445,7 @@ public class FinanceGapService : IFinanceGapService
 
         var arId = await ResolvePurposeAccountAsync(AccountPurposes.AccountsReceivable, tenantId, entity.MemoDate == default ? null : entity.MemoDate);
         if (arId == Guid.Empty)
-            throw new ValidationException("Account default AccountsReceivable is required to post credit memos.");
+            throw new MissingMappingException(AccountPurposes.AccountsReceivable);
 
         var journalId = await _accounting.AddJournalAsync(new JournalCreateDto
         {
@@ -581,7 +581,7 @@ public class FinanceGapService : IFinanceGapService
 
         var apId = await ResolvePurposeAccountAsync(AccountPurposes.AccountsPayable, tenantId, entity.MemoDate == default ? null : entity.MemoDate);
         if (apId == Guid.Empty)
-            throw new ValidationException("Account default AccountsPayable is required to post debit memos.");
+            throw new MissingMappingException(AccountPurposes.AccountsPayable);
 
         var journalId = await _accounting.AddJournalAsync(new JournalCreateDto
         {
