@@ -1,3 +1,4 @@
+using ERP.Domain.Finance;
 using ERP.Application.Core.Settings;
 using ERP.Infrastructure.Database;
 using Microsoft.EntityFrameworkCore;
@@ -54,7 +55,7 @@ public class BudgetEnforcementService : IBudgetEnforcementService
             var to = budget.BudgetPeriodEnd != default ? budget.BudgetPeriodEnd : budget.EndDate;
             var actual = await _db.JournalEntries.AsNoTracking()
                 .Where(e => e.TenantId == tenantId && e.AccountId == accountId)
-                .Join(_db.Journals.AsNoTracking().Where(j => j.TenantId == tenantId && j.Status == "Posted"),
+                .Join(_db.Journals.AsNoTracking().Where(j => j.TenantId == tenantId && JournalStatuses.InLedger.Contains(j.Status)),
                     e => e.JournalId, j => j.JournalId, (e, j) => new { e, j })
                 .Where(x => x.j.JournalDate >= from && x.j.JournalDate <= to)
                 .SumAsync(x => x.e.Debit);

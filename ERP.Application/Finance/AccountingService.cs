@@ -205,7 +205,7 @@ public class AccountingService : IAccountingService
         if (_db != null)
         {
             var q = _db.JournalEntries.AsNoTracking()
-                .Where(e => e.TenantId == tenantId && e.Journal.Status == "Posted");
+                .Where(e => e.TenantId == tenantId && JournalStatuses.InLedger.Contains(e.Journal.Status));
             if (fromDate.HasValue) { var f = fromDate.Value.Date; q = q.Where(e => e.Journal.JournalDate >= f); }
             if (toDate.HasValue) { var t = toDate.Value.Date.AddDays(1); q = q.Where(e => e.Journal.JournalDate < t); }
             sums = (await q.GroupBy(e => e.AccountId)
@@ -260,7 +260,7 @@ public class AccountingService : IAccountingService
         decimal Signed(decimal dr, decimal cr) => normal == "Credit" ? cr - dr : dr - cr;
 
         var posted = _db.JournalEntries.AsNoTracking()
-            .Where(e => e.TenantId == tenantId && ids.Contains(e.AccountId) && e.Journal.Status == "Posted");
+            .Where(e => e.TenantId == tenantId && ids.Contains(e.AccountId) && JournalStatuses.InLedger.Contains(e.Journal.Status));
         var from = fromDate?.Date;
         var toExcl = toDate?.Date.AddDays(1);
 
@@ -1256,7 +1256,7 @@ public class AccountingService : IAccountingService
     {
         var day = date.Date;
         var journals = (await _journals.GetAllAsync(
-            tenantId, status: "Posted", fromDate: day, toDate: day, pageNumber: 1, pageSize: 10_000)).ToList();
+            tenantId, status: JournalStatuses.Ledger, fromDate: day, toDate: day, pageNumber: 1, pageSize: 10_000)).ToList();
 
         var byType = journals
             .GroupBy(j => j.JournalType)
@@ -1294,7 +1294,7 @@ public class AccountingService : IAccountingService
     {
         var types = new[] { "CashPayment", "CashReceipt", "BankPayment", "BankReceipt" };
         var journals = (await _journals.GetAllAsync(
-            tenantId, status: "Posted", fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000))
+            tenantId, status: JournalStatuses.Ledger, fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000))
             .Where(j => types.Contains(j.JournalType, StringComparer.OrdinalIgnoreCase))
             .ToList();
 
@@ -1330,7 +1330,7 @@ public class AccountingService : IAccountingService
         var cashIds = new HashSet<Guid>();
         // Include accounts used as CashOrBankAccountId on posted cash/bank vouchers in range + opening
         var typed = (await _journals.GetAllAsync(
-            tenantId, status: "Posted", fromDate: null, toDate: toDate, pageNumber: 1, pageSize: 50_000))
+            tenantId, status: JournalStatuses.Ledger, fromDate: null, toDate: toDate, pageNumber: 1, pageSize: 50_000))
             .Where(j => IsPaymentVoucher(j.JournalType) || IsReceiptVoucher(j.JournalType))
             .ToList();
         foreach (var j in typed.Where(j => j.CashOrBankAccountId.HasValue))
@@ -1378,7 +1378,7 @@ public class AccountingService : IAccountingService
         Guid tenantId, DateTime fromDate, DateTime toDate)
     {
         var journals = (await _journals.GetAllAsync(
-            tenantId, status: "Posted", fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000)).ToList();
+            tenantId, status: JournalStatuses.Ledger, fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000)).ToList();
 
         var lines = journals
             .GroupBy(j => new { j.JournalDate.Year, j.JournalDate.Month, j.JournalType })
@@ -1414,7 +1414,7 @@ public class AccountingService : IAccountingService
         foreach (var type in types)
         {
             var journals = (await _journals.GetAllAsync(
-                tenantId, journalType: type, status: "Posted",
+                tenantId, journalType: type, status: JournalStatuses.Ledger,
                 fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000)).ToList();
             if (journals.Count == 0) continue;
 
@@ -1634,7 +1634,7 @@ public class AccountingService : IAccountingService
         Guid tenantId, DateTime? fromDate, DateTime? toDate)
     {
         var journals = (await _journals.GetAllAsync(
-            tenantId, status: "Posted", fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000)).ToList();
+            tenantId, status: JournalStatuses.Ledger, fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000)).ToList();
 
         var result = new List<(Journal, JournalEntry)>();
         foreach (var j in journals)
