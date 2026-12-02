@@ -572,6 +572,15 @@ public class AccountingService : IAccountingService
             }
         }
 
+        if (_db != null && isTypedCashBank)
+        {
+            foreach (var line in offsetLines)
+            {
+                var error = await AnalyticService.ValidateAsync(_db, tenantId, line.AnalyticDistribution);
+                if (error != null) throw new ERP.Shared.Exceptions.ValidationException(error);
+            }
+        }
+
         var id = Guid.NewGuid();
         var entity = new Journal
         {
@@ -611,10 +620,11 @@ public class AccountingService : IAccountingService
                 // Payment: Dr expense/personal; Receipt: Cr income/AR
                 var debit = isPayment ? line.Amount : 0m;
                 var credit = isReceipt ? line.Amount : 0m;
+                var lineId = Guid.NewGuid();
                 await _journals.AddEntryAsync(new JournalEntry
                 {
-                    Id = Guid.NewGuid(),
-                    EntryId = Guid.NewGuid(),
+                    Id = lineId,
+                    EntryId = lineId,
                     JournalId = created.JournalId,
                     TenantId = tenantId,
                     AccountId = line.AccountId,
@@ -627,6 +637,11 @@ public class AccountingService : IAccountingService
                     CreatedAt = DateTime.UtcNow
                 });
                 total += line.Amount;
+                if (_db != null && line.AnalyticDistribution is { Count: > 0 })
+                {
+                    await AnalyticService.ReplaceAsync(_db, tenantId, created.JournalId, lineId, line.AnalyticDistribution);
+                    await _db.SaveChangesAsync();
+                }
             }
 
             // Payment: Cr cash/bank; Receipt: Dr cash/bank
@@ -796,7 +811,14 @@ public class AccountingService : IAccountingService
         var entity = await _journals.GetByIdAsync(journalId, tenantId);
         if (entity == null) return null;
         var entries = await _journals.GetEntriesByJournalIdAsync(entity.JournalId, tenantId);
-        return MapJournal(entity, entries);
+        var dto = MapJournal(entity, entries);
+        if (_db != null && dto.JournalEntries is { Count: > 0 })
+        {
+            var splits = await new AnalyticService(_db).GetDistributionsAsync(tenantId, entity.JournalId);
+            foreach (var line in dto.JournalEntries)
+                if (splits.TryGetValue(line.EntryId, out var list)) line.AnalyticDistribution = list;
+        }
+        return dto;
     }
 
     public async Task<(IEnumerable<JournalDto> Journals, int TotalCount)> SearchJournalsAsync(JournalQuery query)
@@ -819,6 +841,8 @@ public class AccountingService : IAccountingService
         if (dto.Debit < 0 || dto.Credit < 0) return Guid.Empty;
         if (dto.Debit == 0 && dto.Credit == 0) return Guid.Empty;
         if (dto.Debit > 0 && dto.Credit > 0) return Guid.Empty;
+        if (_db != null && await AnalyticService.ValidateAsync(_db, tenantId, dto.AnalyticDistribution) != null)
+            return Guid.Empty;
 
         var entryId = Guid.NewGuid();
         var entry = new JournalEntry
@@ -840,6 +864,11 @@ public class AccountingService : IAccountingService
             CreatedAt = DateTime.UtcNow
         };
         var created = await _journals.AddEntryAsync(entry);
+        if (_db != null && dto.AnalyticDistribution is { Count: > 0 })
+        {
+            await AnalyticService.ReplaceAsync(_db, tenantId, journal.JournalId, created.EntryId, dto.AnalyticDistribution);
+            await _db.SaveChangesAsync();
+        }
         return created.EntryId;
     }
 
@@ -865,8 +894,16 @@ public class AccountingService : IAccountingService
 
         if (entry.Debit > 0 && entry.Credit > 0) return Guid.Empty;
         if (entry.Debit == 0 && entry.Credit == 0) return Guid.Empty;
+        if (_db != null && dto.AnalyticDistribution != null
+            && await AnalyticService.ValidateAsync(_db, tenantId, dto.AnalyticDistribution) != null)
+            return Guid.Empty;
 
         await _journals.UpdateEntryAsync(entry);
+        if (_db != null && dto.AnalyticDistribution != null)
+        {
+            await AnalyticService.ReplaceAsync(_db, tenantId, entry.JournalId, entry.EntryId, dto.AnalyticDistribution);
+            await _db.SaveChangesAsync();
+        }
         return entry.EntryId;
     }
 

@@ -54,6 +54,8 @@ public class JournalEntryDto : BaseDto
     public string? Narration { get; set; }
     public string? EntityReferenceTable { get; set; }
     public Guid? EntityReferenceId { get; set; }
+    /// <summary>Optional split across cost centers / projects; null leaves it unchanged, empty clears it.</summary>
+    public List<AnalyticSplitDto>? AnalyticDistribution { get; set; }
 }
 
 public class CreateJournalDto : CreateDto
@@ -98,6 +100,8 @@ public class CreateVoucherLineDto
     public decimal Amount { get; set; }
     public string? Narration { get; set; }
     public Guid? CostCenterId { get; set; }
+    /// <summary>Optional split across cost centers / projects; null leaves it unchanged, empty clears it.</summary>
+    public List<AnalyticSplitDto>? AnalyticDistribution { get; set; }
 }
 
 /// <summary>Backward-compatible alias.</summary>
@@ -138,6 +142,8 @@ public class CreateJournalEntryDto : CreateDto
     public string? Narration { get; set; }
     public string? EntityReferenceTable { get; set; }
     public Guid? EntityReferenceId { get; set; }
+    /// <summary>Optional split across cost centers / projects; null leaves it unchanged, empty clears it.</summary>
+    public List<AnalyticSplitDto>? AnalyticDistribution { get; set; }
 }
 
 public class UpdateJournalEntryDto : UpdateDto
@@ -153,6 +159,8 @@ public class UpdateJournalEntryDto : UpdateDto
     public string? Narration { get; set; }
     public string? EntityReferenceTable { get; set; }
     public Guid? EntityReferenceId { get; set; }
+    /// <summary>Optional split across cost centers / projects; null leaves it unchanged, empty clears it.</summary>
+    public List<AnalyticSplitDto>? AnalyticDistribution { get; set; }
 }
 
 

@@ -251,12 +251,21 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
         };
         _db.Journals.Add(reversal);
 
+        var splits = await _db.JournalEntryAnalytics.AsNoTracking()
+            .Where(a => a.TenantId == tenantId && a.JournalId == original.JournalId).ToListAsync();
         foreach (var e in entries)
         {
+            var revLineId = Guid.NewGuid();
+            foreach (var split in splits.Where(a => a.EntryId == e.EntryId))
+                _db.JournalEntryAnalytics.Add(new JournalEntryAnalytic
+                {
+                    TenantId = tenantId, JournalId = revId, EntryId = revLineId,
+                    Dimension = split.Dimension, TargetId = split.TargetId, Percentage = split.Percentage
+                });
             _db.JournalEntries.Add(new JournalEntry
             {
-                Id = Guid.NewGuid(),
-                EntryId = Guid.NewGuid(),
+                Id = revLineId,
+                EntryId = revLineId,
                 JournalId = revId,
                 TenantId = tenantId,
                 AccountId = e.AccountId,

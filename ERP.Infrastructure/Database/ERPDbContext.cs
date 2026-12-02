@@ -106,6 +106,7 @@ public class ERPDbContext : DbContext
     public DbSet<AssetCategory> AssetCategories { get; set; }
     public DbSet<FollowupLevel> FollowupLevels { get; set; }
     public DbSet<CustomerFollowup> CustomerFollowups { get; set; }
+    public DbSet<JournalEntryAnalytic> JournalEntryAnalytics { get; set; }
     public DbSet<AssetDisposal> AssetDisposals { get; set; }
     public DbSet<AssetTransfer> AssetTransfers { get; set; }
     public DbSet<BankReconciliationLine> BankReconciliationLines { get; set; }
@@ -1052,6 +1053,14 @@ public class ERPDbContext : DbContext
             entity.HasIndex(e => new { e.TenantId, e.CostCenterCode }).IsUnique();
         });
 
+        modelBuilder.Entity<JournalEntryAnalytic>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Dimension).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Percentage).HasPrecision(9, 4);
+            entity.HasIndex(e => new { e.TenantId, e.EntryId });
+            entity.HasIndex(e => new { e.TenantId, e.Dimension, e.TargetId });
+        });
         modelBuilder.Entity<FollowupLevel>(entity =>
         {
             entity.HasKey(e => e.Id);
