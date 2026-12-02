@@ -104,6 +104,8 @@ public class ERPDbContext : DbContext
     public DbSet<TaxGroup> TaxGroups { get; set; }
     public DbSet<TaxGroupLine> TaxGroupLines { get; set; }
     public DbSet<AssetCategory> AssetCategories { get; set; }
+    public DbSet<FollowupLevel> FollowupLevels { get; set; }
+    public DbSet<CustomerFollowup> CustomerFollowups { get; set; }
     public DbSet<AssetDisposal> AssetDisposals { get; set; }
     public DbSet<AssetTransfer> AssetTransfers { get; set; }
     public DbSet<BankReconciliationLine> BankReconciliationLines { get; set; }
@@ -1048,6 +1050,23 @@ public class ERPDbContext : DbContext
             entity.Property(e => e.CostCenterName).IsRequired().HasMaxLength(200);
             entity.Property(e => e.Description).HasMaxLength(500);
             entity.HasIndex(e => new { e.TenantId, e.CostCenterCode }).IsUnique();
+        });
+
+        modelBuilder.Entity<FollowupLevel>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Action).HasMaxLength(200);
+            entity.Property(e => e.MessageTemplate).HasMaxLength(2000);
+            entity.HasIndex(e => new { e.TenantId, e.DaysOverdue });
+        });
+        modelBuilder.Entity<CustomerFollowup>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.LevelName).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.OverdueAmount).HasPrecision(18, 2);
+            entity.Property(e => e.Note).HasMaxLength(2000);
+            entity.HasIndex(e => new { e.TenantId, e.CustomerId, e.FollowupDate });
         });
 
         // Configure FixedAsset

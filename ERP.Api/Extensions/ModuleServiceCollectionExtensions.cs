@@ -247,6 +247,7 @@ public static class ModuleServiceCollectionExtensions
         services.AddScoped<ERP.Application.Interfaces.IChartOfAccountsService, ChartOfAccountsService>();
         services.AddScoped<ERP.Infrastructure.Repositories.Finance.ICostCenterRepository, CostCenterRepository>();
         services.AddScoped<ERP.Application.Interfaces.Finance.ICostCenterService, CostCenterService>();
+        services.AddScoped<ERP.Application.Interfaces.Finance.IFollowupService, ERP.Application.Finance.FollowupService>();
         services.AddScoped<ERP.Application.Interfaces.Finance.IAccountDefaultService, AccountDefaultService>();
         services.AddScoped<ERP.Application.Finance.IBudgetEnforcementService, ERP.Application.Finance.BudgetEnforcementService>();
         services.AddScoped<ERP.Application.Finance.IBudgetService, ERP.Application.Finance.BudgetService>();
