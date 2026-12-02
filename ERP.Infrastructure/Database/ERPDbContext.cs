@@ -1059,6 +1059,9 @@ public class ERPDbContext : DbContext
             entity.Property(e => e.AssetCategory).IsRequired().HasMaxLength(100);
             entity.Property(e => e.PurchaseCost).HasPrecision(18, 2);
             entity.Property(e => e.CurrentValue).HasPrecision(18, 2);
+            entity.Property(e => e.SalvageValue).HasPrecision(18, 2);
+            entity.Property(e => e.DepreciationRate).HasPrecision(9, 4);
+            entity.Property(e => e.DepreciationMethod).HasMaxLength(30);
             entity.Property(e => e.Status).IsRequired().HasMaxLength(50);
             entity.Property(e => e.CurrencyCode).IsRequired().HasMaxLength(10);
             

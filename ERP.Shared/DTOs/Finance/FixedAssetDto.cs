@@ -24,6 +24,8 @@ public class FixedAssetDto : BaseDto
     public decimal DepreciationRate { get; set; }
     public string? DepreciationMethod { get; set; }
     public int? UsefulLifeMonths { get; set; }
+    public decimal SalvageValue { get; set; }
+    public DateTime? DepreciationStartDate { get; set; }
     public decimal AccumulatedDepreciation { get; set; }
     public decimal BookValue { get; set; }
     public decimal? NetBookValue { get; set; }
@@ -48,6 +50,10 @@ public class CreateFixedAssetDto : CreateDto
     public string? Department { get; set; }
     public string? Status { get; set; } = "Active";
     public decimal? DepreciationRate { get; set; }
+    public string? DepreciationMethod { get; set; }
+    public int? UsefulLifeMonths { get; set; }
+    public decimal? SalvageValue { get; set; }
+    public DateTime? DepreciationStartDate { get; set; }
     public string? Notes { get; set; }
 }
 
@@ -67,5 +73,21 @@ public class UpdateFixedAssetDto : UpdateDto
     public string? Department { get; set; }
     public string? Status { get; set; }
     public decimal? DepreciationRate { get; set; }
+    public string? DepreciationMethod { get; set; }
+    public int? UsefulLifeMonths { get; set; }
+    public decimal? SalvageValue { get; set; }
+    public DateTime? DepreciationStartDate { get; set; }
     public string? Notes { get; set; }
+}
+
+/// <summary>One month of an asset's depreciation plan.</summary>
+public class DepreciationScheduleLineDto
+{
+    public int Number { get; set; }
+    public DateTime PeriodEnd { get; set; }
+    public decimal Amount { get; set; }
+    public decimal Accumulated { get; set; }
+    public decimal BookValue { get; set; }
+    /// <summary>Posted when an entry covering this month exists, otherwise Planned.</summary>
+    public string Status { get; set; } = "Planned";
 }

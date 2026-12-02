@@ -8,7 +8,7 @@ namespace ERP.Application.Finance;
 
 public class FixedAssetService : IFixedAssetService
 {
-    private static readonly string[] Methods = ["StraightLine", "ReducingBalance"];
+    private const int DefaultLifeMonths = 60;
     private readonly ERPDbContext _db;
     private readonly IAccountingService? _accounting;
 
@@ -41,6 +41,7 @@ public class FixedAssetService : IFixedAssetService
 
         var id = Guid.NewGuid();
         var cost = Math.Round(dto.PurchasePrice.Value, 2);
+        if (!ValidSettings(dto.UsefulLifeMonths, dto.SalvageValue, dto.DepreciationRate, cost)) return Guid.Empty;
         _db.FixedAssets.Add(new FixedAsset
         {
             Id = id,
@@ -56,6 +57,12 @@ public class FixedAssetService : IFixedAssetService
             PurchaseDate = dto.PurchaseDate.Value.Date,
             Status = string.IsNullOrWhiteSpace(dto.Status) ? "Active" : dto.Status.Trim(),
             CurrencyCode = "USD",
+            DepreciationMethod = string.IsNullOrWhiteSpace(dto.DepreciationMethod)
+                ? null : DepreciationCalculator.Normalize(dto.DepreciationMethod),
+            UsefulLifeMonths = dto.UsefulLifeMonths,
+            SalvageValue = Math.Round(dto.SalvageValue ?? 0m, 2),
+            DepreciationRate = dto.DepreciationRate,
+            DepreciationStartDate = dto.DepreciationStartDate?.Date,
             IsActive = true,
             CreatedAt = DateTime.UtcNow,
             CreatedBy = userId == Guid.Empty ? null : userId.ToString()
@@ -101,6 +108,14 @@ public class FixedAssetService : IFixedAssetService
             entity.CurrentValue = Math.Round(entity.CurrentValue + delta, 2);
         }
         if (dto.PurchaseDate.HasValue) entity.PurchaseDate = dto.PurchaseDate.Value.Date;
+        if (!ValidSettings(dto.UsefulLifeMonths, dto.SalvageValue ?? entity.SalvageValue, dto.DepreciationRate, entity.PurchaseCost))
+            return Guid.Empty;
+        if (!string.IsNullOrWhiteSpace(dto.DepreciationMethod))
+            entity.DepreciationMethod = DepreciationCalculator.Normalize(dto.DepreciationMethod);
+        if (dto.UsefulLifeMonths.HasValue) entity.UsefulLifeMonths = dto.UsefulLifeMonths;
+        if (dto.SalvageValue.HasValue) entity.SalvageValue = Math.Round(dto.SalvageValue.Value, 2);
+        if (dto.DepreciationRate.HasValue) entity.DepreciationRate = dto.DepreciationRate;
+        if (dto.DepreciationStartDate.HasValue) entity.DepreciationStartDate = dto.DepreciationStartDate.Value.Date;
         // Status only via Dispose / undo-disposal
         entity.UpdatedAt = DateTime.UtcNow;
         entity.UpdatedBy = userId == Guid.Empty ? null : userId.ToString();
@@ -264,7 +279,7 @@ public class FixedAssetService : IFixedAssetService
             var amount = await CalculateDepreciationAsync(asset.AssetId, start, end, tenantId);
             if (amount <= 0) continue;
 
-            amount = Math.Min(amount, asset.CurrentValue);
+            amount = Math.Min(amount, asset.CurrentValue - asset.SalvageValue);
             if (amount <= 0) continue;
 
             var entry = new DepreciationEntry
@@ -291,12 +306,16 @@ public class FixedAssetService : IFixedAssetService
         // Post GL: Dr DepreciationExpense / Cr AccumulatedDepreciation (per asset)
         if (_accounting != null)
         {
-            var expenseId = await ResolvePurposeAccountAsync(AccountPurposes.DepreciationExpense, tenantId, end);
-            var accumId = await ResolvePurposeAccountAsync(AccountPurposes.AccumulatedDepreciation, tenantId, end);
-            if (expenseId != Guid.Empty && accumId != Guid.Empty && expenseId != accumId)
+            var defaultExpense = await ResolvePurposeAccountAsync(AccountPurposes.DepreciationExpense, tenantId, end);
+            var defaultAccum = await ResolvePurposeAccountAsync(AccountPurposes.AccumulatedDepreciation, tenantId, end);
             {
                 foreach (var (entry, asset, amount) in created)
                 {
+                    // The asset category's accounts win over the tenant-wide defaults.
+                    var category = await CategoryOfAsync(asset);
+                    var expenseId = category?.DepExpenseAccountId ?? defaultExpense;
+                    var accumId = category?.AccumDepAccountId ?? defaultAccum;
+                    if (expenseId == Guid.Empty || accumId == Guid.Empty || expenseId == accumId) continue;
                     var journalId = await PostDepreciationJournalAsync(
                         asset, amount, expenseId, accumId, start, end, tenantId, userId);
                     if (journalId == Guid.Empty) continue;
@@ -374,16 +393,18 @@ public class FixedAssetService : IFixedAssetService
     }
 
     public Task<IEnumerable<string>> GetAvailableDepreciationMethodsAsync()
-        => Task.FromResult<IEnumerable<string>>(Methods);
+        => Task.FromResult<IEnumerable<string>>(DepreciationCalculator.Methods);
 
     public async Task<decimal> CalculateDepreciationAsync(
         Guid assetId, DateTime periodStart, DateTime periodEnd, Guid tenantId)
     {
         var asset = await LoadAsync(assetId, tenantId);
-        if (asset == null) return 0m;
-        const int usefulLifeMonths = 60;
-        return await CalculateStraightLineDepreciationAsync(
-            asset.PurchaseCost, 0m, usefulLifeMonths, asset.PurchaseDate, periodStart, periodEnd);
+        if (asset == null || periodEnd.Date < periodStart.Date) return 0m;
+        var plan = await PlanAsync(asset);
+        // Only the plan months that end inside the period; skipped months are not caught up.
+        var from = periodStart.Date;
+        var to = periodEnd.Date;
+        return plan.Where(m => m.PeriodEnd >= from && m.PeriodEnd <= to).Sum(m => m.Amount);
     }
 
     public Task<decimal> CalculateStraightLineDepreciationAsync(
@@ -465,15 +486,33 @@ public class FixedAssetService : IFixedAssetService
     {
         var asset = await LoadAsync(assetId, tenantId);
         if (asset == null) return new { };
-        var entries = await GetDepreciationEntriesAsync(assetId, tenantId);
+        var entries = (await GetDepreciationEntriesAsync(assetId, tenantId)).ToList();
+        var (method, life, rate) = await SettingsAsync(asset);
+        var plan = await PlanAsync(asset);
+        var postedThrough = entries.Count == 0 ? (DateTime?)null : entries.Max(e => e.DepreciationDate);
+        var lines = plan.Select(m => new DepreciationScheduleLineDto
+        {
+            Number = m.Number,
+            PeriodEnd = m.PeriodEnd,
+            Amount = m.Amount,
+            Accumulated = m.Accumulated,
+            BookValue = m.BookValue,
+            Status = postedThrough.HasValue && m.PeriodEnd <= postedThrough.Value ? "Posted" : "Planned"
+        }).ToList();
         return new
         {
             asset.AssetId,
             asset.AssetCode,
             asset.AssetName,
             asset.PurchaseCost,
+            asset.SalvageValue,
+            Method = method,
+            UsefulLifeMonths = life,
+            AnnualRate = method == DepreciationCalculator.StraightLine ? (decimal?)null : rate,
+            StartDate = (asset.DepreciationStartDate ?? asset.PurchaseDate).Date,
             NetBookValue = asset.CurrentValue,
-            Entries = entries
+            Entries = entries,
+            Lines = lines
         };
     }
 
@@ -498,6 +537,40 @@ public class FixedAssetService : IFixedAssetService
             a.AssetId == assetId && a.TenantId == tenantId);
     }
 
+    private static bool ValidSettings(int? life, decimal? salvage, decimal? rate, decimal cost) =>
+        (life is null || (life > 0 && life <= 1200))
+        && (salvage is null || (salvage >= 0 && salvage < cost))
+        && (rate is null || (rate > 0 && rate <= 100));
+
+    private async Task<AssetCategory?> CategoryOfAsync(FixedAsset asset)
+    {
+        if (asset.AssetCategoryId.HasValue)
+            return await _db.Set<AssetCategory>().AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Id == asset.AssetCategoryId && c.TenantId == asset.TenantId);
+        if (string.IsNullOrWhiteSpace(asset.AssetCategory)) return null;
+        return await _db.Set<AssetCategory>().AsNoTracking()
+            .FirstOrDefaultAsync(c => c.TenantId == asset.TenantId
+                                      && (c.Name == asset.AssetCategory || c.Code == asset.AssetCategory));
+    }
+
+    /// <summary>The asset's own settings, else its category's, else StraightLine over 60 months.</summary>
+    private async Task<(string Method, int Life, decimal Rate)> SettingsAsync(FixedAsset asset)
+    {
+        var category = asset.DepreciationMethod == null || asset.UsefulLifeMonths == null
+            ? await CategoryOfAsync(asset) : null;
+        var method = DepreciationCalculator.Normalize(asset.DepreciationMethod ?? category?.DepreciationMethod);
+        var life = asset.UsefulLifeMonths
+                   ?? (category is { UsefulLifeMonths: > 0 } ? category.UsefulLifeMonths : DefaultLifeMonths);
+        return (method, life, DepreciationCalculator.EffectiveRate(asset.DepreciationRate, life));
+    }
+
+    private async Task<IReadOnlyList<DepreciationCalculator.Month>> PlanAsync(FixedAsset asset)
+    {
+        var (method, life, rate) = await SettingsAsync(asset);
+        return DepreciationCalculator.Schedule(asset.PurchaseCost, asset.SalvageValue, life, method, rate,
+            asset.DepreciationStartDate ?? asset.PurchaseDate);
+    }
+
     private async Task<decimal> AccumulatedAsync(Guid assetId, Guid tenantId)
     {
         if (tenantId == Guid.Empty) return 0m;
@@ -509,6 +582,7 @@ public class FixedAssetService : IFixedAssetService
     private async Task<FixedAssetDto> MapAsync(FixedAsset e)
     {
         var accumulated = await AccumulatedAsync(e.AssetId, e.TenantId);
+        var (method, life, rate) = await SettingsAsync(e);
         var account = await _db.ChartOfAccounts.AsNoTracking()
             .FirstOrDefaultAsync(a => a.AccountId == e.AccountId);
         return new FixedAssetDto
@@ -527,6 +601,12 @@ public class FixedAssetService : IFixedAssetService
             PurchaseDate = e.PurchaseDate,
             AcquisitionDate = e.PurchaseDate,
             Status = e.Status,
+            DepreciationMethod = method,
+            UsefulLifeMonths = life,
+            DepreciationRate = method == DepreciationCalculator.StraightLine
+                ? Math.Round(100m * 12m / life, 4) : rate,
+            SalvageValue = e.SalvageValue,
+            DepreciationStartDate = e.DepreciationStartDate,
             AccumulatedDepreciation = Math.Round(accumulated, 2),
             BookValue = e.CurrentValue,
             NetBookValue = e.CurrentValue,
@@ -550,7 +630,7 @@ public class FixedAssetService : IFixedAssetService
         DepreciationAmount = d.DepreciationAmount,
         AccumulatedDepreciation = accumulated,
         BookValue = asset == null ? 0 : Math.Round(asset.PurchaseCost - accumulated, 2),
-        Method = "StraightLine",
+        Method = DepreciationCalculator.Normalize(asset?.DepreciationMethod),
         Status = d.PostedJournalId.HasValue ? "Posted" : "Recorded",
         PostedAt = d.PostedJournalId.HasValue ? d.CreatedAt : null,
         CreatedAt = d.CreatedAt,
