@@ -58,7 +58,7 @@ public class ChartOfAccountsControlTests
         Assert.Equal("Debit", (await svc.GetChartOfAccountByIdAsync(exp, Tenant))!.NormalBalance);
         Assert.Equal("Credit", (await svc.GetChartOfAccountByIdAsync(rev, Tenant))!.NormalBalance);
         Assert.Equal("Credit", (await svc.GetChartOfAccountByIdAsync(contra, Tenant))!.NormalBalance);
-        Assert.Equal(Guid.Empty, await Add(svc, "Bad", "Asset", code: "1999", control: "Nonsense"));
+        await Assert.ThrowsAsync<ERP.Shared.Exceptions.ValidationException>(() => Add(svc, "Bad", "Asset", code: "1999", control: "Nonsense"));
     }
 
     [Fact]

@@ -3,13 +3,14 @@ using ERP.Application.Interfaces.Finance;
 using ERP.Domain.Finance;
 using ERP.Infrastructure.Database;
 using ERP.Shared.DTOs.Finance;
+using ERP.Shared.Exceptions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ERP.Application.Finance;
 
 public class AccountingService : IAccountingService
 {
-    private const int DefaultMaxDepth = 4;
+    private const int DefaultMaxDepth = 10;
 
     private readonly IJournalRepository _journals;
     private readonly IChartOfAccountRepository _accounts;
@@ -31,24 +32,23 @@ public class AccountingService : IAccountingService
     public async Task<Guid> AddChartOfAccountAsync(CreateChartOfAccountDto dto, Guid tenantId, Guid userId)
     {
         if (string.IsNullOrWhiteSpace(dto.AccountName))
-            return Guid.Empty;
-
-        ChartOfAccount? parent = null;
-        int level = 1;
-        if (dto.ParentAccountId.HasValue && dto.ParentAccountId != Guid.Empty)
-        {
-            parent = await _accounts.GetByIdAsync(dto.ParentAccountId.Value, tenantId);
-            if (parent == null) return Guid.Empty;
-            level = await ComputeLevelAsync(parent, tenantId) + 1;
-            if (level > DefaultMaxDepth) return Guid.Empty;
-        }
+            throw ValidationException.ForField("accountName", "Name is required.");
 
         var all = (await _accounts.GetAllAsync(tenantId)).ToList();
+        ChartOfAccount? parent = null;
+        if (dto.ParentAccountId.HasValue && dto.ParentAccountId != Guid.Empty)
+            parent = all.FirstOrDefault(a => a.AccountId == dto.ParentAccountId.Value)
+                ?? throw ValidationException.ForField("parentAccountId", "Parent group not found.");
+        var accountType = string.IsNullOrWhiteSpace(dto.AccountType) ? parent?.AccountType ?? "Asset" : dto.AccountType.Trim();
+        if (!IsValidControlType(dto.ControlType)) throw ValidationException.ForField("controlType", "Unknown control type.");
+        if (!IsValidNormalBalance(dto.NormalBalance)) throw ValidationException.ForField("normalBalance", "Normal balance must be Debit or Credit.");
+        await CheckParentAsync(parent, null, accountType, all, tenantId);
+        CheckSingleControl(dto.ControlType, accountType, null, all);
+
         // Codes are permanent: a blank code is generated from the parent (parent code + next sequence).
         var code = string.IsNullOrWhiteSpace(dto.AccountCode) ? NextAccountCode(parent, all) : dto.AccountCode.Trim();
-        if (all.Any(a => string.Equals(a.AccountCode, code, StringComparison.OrdinalIgnoreCase))) return Guid.Empty;
-        if (!IsValidControlType(dto.ControlType) || !IsValidNormalBalance(dto.NormalBalance)) return Guid.Empty;
-        var accountType = string.IsNullOrWhiteSpace(dto.AccountType) ? parent?.AccountType ?? "Asset" : dto.AccountType.Trim();
+        if (all.Any(a => string.Equals(a.AccountCode, code, StringComparison.OrdinalIgnoreCase)))
+            throw ValidationException.ForField("accountCode", $"Code {code} is already used.");
 
         var id = Guid.NewGuid();
         var entity = new ChartOfAccount
@@ -79,32 +79,52 @@ public class AccountingService : IAccountingService
         var id = dto.AccountId ?? dto.Id;
         var entity = await _accounts.GetByIdAsync(id, tenantId);
         if (entity == null) return Guid.Empty;
+        var all = (await _accounts.GetAllAsync(tenantId)).ToList();
+        var hasPostings = await HasPostingsAsync(entity.AccountId, tenantId);
 
-        if (!IsValidControlType(dto.ControlType) || !IsValidNormalBalance(dto.NormalBalance)) return Guid.Empty;
+        if (!IsValidControlType(dto.ControlType)) throw ValidationException.ForField("controlType", "Unknown control type.");
+        if (!IsValidNormalBalance(dto.NormalBalance)) throw ValidationException.ForField("normalBalance", "Normal balance must be Debit or Credit.");
         if (!string.IsNullOrWhiteSpace(dto.AccountCode)
             && !string.Equals(dto.AccountCode.Trim(), entity.AccountCode, StringComparison.OrdinalIgnoreCase))
         {
-            // A code that has postings is permanent.
-            if (await HasPostingsAsync(entity.AccountId, tenantId)) return Guid.Empty;
-            var clash = await _accounts.GetByAccountCodeAsync(dto.AccountCode.Trim(), tenantId);
-            if (clash != null && clash.AccountId != entity.AccountId) return Guid.Empty;
+            if (hasPostings) throw ValidationException.ForField("accountCode", "The code can't change once the account has postings.");
+            if (all.Any(a => a.AccountId != entity.AccountId && string.Equals(a.AccountCode, dto.AccountCode.Trim(), StringComparison.OrdinalIgnoreCase)))
+                throw ValidationException.ForField("accountCode", $"Code {dto.AccountCode.Trim()} is already used.");
             entity.AccountCode = dto.AccountCode.Trim();
         }
 
-        if (!string.IsNullOrWhiteSpace(dto.AccountName)) entity.AccountName = dto.AccountName.Trim();
-        if (!string.IsNullOrWhiteSpace(dto.AccountType)) entity.AccountType = dto.AccountType.Trim();
-        if (dto.Remarks != null) entity.Remarks = dto.Remarks;
-        if (dto.ParentAccountId.HasValue)
+        var newType = string.IsNullOrWhiteSpace(dto.AccountType) ? entity.AccountType : dto.AccountType.Trim();
+        if (!string.Equals(newType, entity.AccountType, StringComparison.OrdinalIgnoreCase))
         {
-            if (dto.ParentAccountId == entity.AccountId) return Guid.Empty;
-            if (dto.ParentAccountId != Guid.Empty)
-            {
-                var parent = await _accounts.GetByIdAsync(dto.ParentAccountId.Value, tenantId);
-                if (parent == null) return Guid.Empty;
-                var newLevel = await ComputeLevelAsync(parent, tenantId) + 1;
-                if (newLevel > DefaultMaxDepth) return Guid.Empty;
-            }
-            entity.ParentAccountId = dto.ParentAccountId == Guid.Empty ? null : dto.ParentAccountId;
+            if (hasPostings) throw ValidationException.ForField("accountType", "The type can't change once the account has postings.");
+            if (all.Any(a => a.ParentAccountId == entity.AccountId))
+                throw ValidationException.ForField("accountType", "Change the type of the sub-accounts first, or move them out.");
+        }
+        var newParentId = dto.ParentAccountId.HasValue
+            ? (dto.ParentAccountId == Guid.Empty ? null : dto.ParentAccountId)
+            : entity.ParentAccountId;
+        if (newParentId != entity.ParentAccountId || !string.Equals(newType, entity.AccountType, StringComparison.OrdinalIgnoreCase))
+        {
+            var parent = newParentId == null ? null : all.FirstOrDefault(a => a.AccountId == newParentId)
+                ?? throw ValidationException.ForField("parentAccountId", "Parent group not found.");
+            await CheckParentAsync(parent, entity, newType, all, tenantId);
+        }
+        var newControl = dto.ControlType == null ? entity.ControlType : (string.IsNullOrWhiteSpace(dto.ControlType) ? null : dto.ControlType.Trim());
+        if (!string.Equals(newControl, entity.ControlType, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(newType, entity.AccountType, StringComparison.OrdinalIgnoreCase)
+            || (dto.IsActive == true && !entity.IsActive))
+            CheckSingleControl(newControl, newType, entity.AccountId, all);
+        if (dto.IsActive == false && entity.IsActive) await CheckCanDeactivateAsync(entity, all, tenantId);
+        if (dto.IsActive == true && !entity.IsActive) CheckCanActivate(entity, all);
+
+        if (!string.IsNullOrWhiteSpace(dto.AccountName)) entity.AccountName = dto.AccountName.Trim();
+        entity.AccountType = newType;
+        if (dto.Remarks != null) entity.Remarks = dto.Remarks;
+        if (newParentId != entity.ParentAccountId)
+        {
+            entity.ParentAccountId = newParentId;
+            entity.SortOrder = all.Where(a => a.ParentAccountId == newParentId && a.AccountId != entity.AccountId)
+                .Select(a => a.SortOrder).DefaultIfEmpty(0).Max() + 1;
         }
         if (dto.CurrencyCode != null) entity.CurrencyCode = dto.CurrencyCode;
         if (dto.IsActive.HasValue) entity.IsActive = dto.IsActive.Value;
@@ -171,6 +191,10 @@ public class AccountingService : IAccountingService
     {
         var entity = await _accounts.GetByIdAsync(accountId, tenantId);
         if (entity == null) return false;
+        if (entity.IsActive == isActive) return true;
+        var all = (await _accounts.GetAllAsync(tenantId)).ToList();
+        if (isActive) { CheckCanActivate(entity, all); CheckSingleControl(entity.ControlType, entity.AccountType, entity.AccountId, all); }
+        else await CheckCanDeactivateAsync(entity, all, tenantId);
         entity.IsActive = isActive;
         entity.UpdatedBy = userId.ToString();
         entity.UpdatedAt = DateTime.UtcNow;
@@ -403,6 +427,67 @@ public class AccountingService : IAccountingService
             .Select(a => new { a.AccountCode, a.AccountName, a.ControlType })
             .FirstOrDefaultAsync();
         return hit == null ? null : $"{hit.AccountCode} {hit.AccountName} is a {hit.ControlType} control account; post through its module instead.";
+    }
+
+    /// <summary>Control types that may have more than one active control account (several banks, tills, input and output tax).</summary>
+    private static readonly string[] MultiControlTypes = ["Bank", "Cash", "Tax"];
+
+    /// <summary>
+    /// A parent must be an active group of the same type with no postings of its own (bank and cash
+    /// controls may hold detail ledgers), must not create a cycle, and the subtree must stay within depth.
+    /// </summary>
+    private async Task CheckParentAsync(ChartOfAccount? parent, ChartOfAccount? moving, string accountType, List<ChartOfAccount> all, Guid tenantId)
+    {
+        if (parent == null) return;
+        var name = $"{parent.AccountCode} {parent.AccountName}";
+        if (!parent.IsActive) throw ValidationException.ForField("parentAccountId", $"{name} is inactive.");
+        if (!string.Equals(parent.AccountType, accountType, StringComparison.OrdinalIgnoreCase))
+            throw ValidationException.ForField("parentAccountId", $"{name} is a {parent.AccountType} group; the account must be {parent.AccountType} too.");
+        var detailLedger = parent.ControlType != null && MultiControlTypes.Contains(parent.ControlType, StringComparer.OrdinalIgnoreCase);
+        if (!detailLedger && await HasPostingsAsync(parent.AccountId, tenantId))
+            throw ValidationException.ForField("parentAccountId", $"{name} already has postings, so it can't become a group.");
+
+        var depth = 1;
+        for (var p = parent; p != null; p = p.ParentAccountId == null ? null : all.FirstOrDefault(a => a.AccountId == p.ParentAccountId))
+        {
+            if (moving != null && p.AccountId == moving.AccountId)
+                throw ValidationException.ForField("parentAccountId", "An account can't be moved under itself or one of its sub-accounts.");
+            if (++depth > DefaultMaxDepth + 1) break;
+        }
+        var subtree = moving == null ? 1 : SubtreeDepth(moving.AccountId, all);
+        if (depth - 1 + subtree > DefaultMaxDepth)
+            throw ValidationException.ForField("parentAccountId", $"The chart can be at most {DefaultMaxDepth} levels deep.");
+    }
+
+    private static int SubtreeDepth(Guid id, List<ChartOfAccount> all) =>
+        1 + all.Where(a => a.ParentAccountId == id).Select(a => SubtreeDepth(a.AccountId, all)).DefaultIfEmpty(0).Max();
+
+    /// <summary>
+    /// One active control account per control type on each side (e.g. one Employees asset and one Employees
+    /// liability), except bank, cash and tax which can have several.
+    /// </summary>
+    private static void CheckSingleControl(string? controlType, string accountType, Guid? self, List<ChartOfAccount> all)
+    {
+        if (string.IsNullOrWhiteSpace(controlType) || MultiControlTypes.Contains(controlType.Trim(), StringComparer.OrdinalIgnoreCase)) return;
+        var other = all.FirstOrDefault(a => a.AccountId != self && a.IsActive && string.Equals(a.ControlType, controlType.Trim(), StringComparison.OrdinalIgnoreCase)
+            && string.Equals(a.AccountType, accountType, StringComparison.OrdinalIgnoreCase));
+        if (other != null)
+            throw ValidationException.ForField("controlType", $"{other.AccountCode} {other.AccountName} is already the {controlType.Trim()} control account for {accountType}.");
+    }
+
+    private async Task CheckCanDeactivateAsync(ChartOfAccount entity, List<ChartOfAccount> all, Guid tenantId)
+    {
+        var kids = all.Count(a => a.ParentAccountId == entity.AccountId && a.IsActive);
+        if (kids > 0) throw ValidationException.ForField("isActive", $"Deactivate its {kids} active sub-account(s) first.");
+        if (_db != null && await _db.AccountDefaults.AsNoTracking().AnyAsync(d => d.TenantId == tenantId && d.AccountId == entity.AccountId && d.IsActive))
+            throw ValidationException.ForField("isActive", "It's used by an account mapping. Point the mapping at another account first.");
+    }
+
+    private static void CheckCanActivate(ChartOfAccount entity, List<ChartOfAccount> all)
+    {
+        var parent = entity.ParentAccountId == null ? null : all.FirstOrDefault(a => a.AccountId == entity.ParentAccountId);
+        if (parent is { IsActive: false })
+            throw ValidationException.ForField("isActive", $"Activate the parent group {parent.AccountCode} {parent.AccountName} first.");
     }
 
     /// <summary>Parent code + 2-digit sequence for children (1000 → 100001); next 1000-block for roots. Never reuses a code.</summary>

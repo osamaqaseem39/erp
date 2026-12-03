@@ -64,22 +64,26 @@ public class ChartOfAccountsController : ERP.Api.Abstractions.ControllerBase
 
     /// <summary>Tells the UI in advance whether delete is allowed, and why not.</summary>
     [HttpGet("{accountId}/delete-check")]
+    [HttpGet("~/api/finance/accounting/chart-of-accounts/{accountId:guid}/delete-check")]
     [ProducesResponseType(typeof(ChartOfAccountDeleteCheckDto), OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> DeleteCheck(Guid accountId)
         => Ok(await _accountingService.CheckChartOfAccountDeleteAsync(accountId, GetTenantId()));
 
     [HttpPost("{accountId}/activate")]
+    [HttpPost("~/api/finance/accounting/chart-of-accounts/{accountId:guid}/activate")]
     [ProducesResponseType(OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> Activate(Guid accountId)
         => await _accountingService.SetChartOfAccountStatusAsync(accountId, true, GetTenantId(), GetUserId()) ? Ok(new { Success = true }) : NotFound();
 
     [HttpPost("{accountId}/deactivate")]
+    [HttpPost("~/api/finance/accounting/chart-of-accounts/{accountId:guid}/deactivate")]
     [ProducesResponseType(OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> Deactivate(Guid accountId)
         => await _accountingService.SetChartOfAccountStatusAsync(accountId, false, GetTenantId(), GetUserId()) ? Ok(new { Success = true }) : NotFound();
 
     /// <summary>Reorders siblings; send their ids in the new order.</summary>
     [HttpPost("reorder")]
+    [HttpPost("~/api/finance/accounting/chart-of-accounts/reorder")]
     [ProducesResponseType(OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> Reorder([FromBody] ReorderChartOfAccountsDto dto)
         => await _accountingService.ReorderChartOfAccountsAsync(dto, GetTenantId(), GetUserId())
@@ -88,6 +92,7 @@ public class ChartOfAccountsController : ERP.Api.Abstractions.ControllerBase
 
     /// <summary>Posted transactions for one account (group accounts include sub-accounts), with running balance.</summary>
     [HttpGet("transactions")]
+    [HttpGet("~/api/finance/accounting/chart-of-accounts/transactions")]
     [ProducesResponseType(typeof(AccountTransactionsReportDto), OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> Transactions([FromQuery] Guid accountId, [FromQuery] DateTime? fromDate = null, [FromQuery] DateTime? toDate = null)
     {
@@ -98,6 +103,7 @@ public class ChartOfAccountsController : ERP.Api.Abstractions.ControllerBase
 
     /// <summary>Chart tree with posted balances rolled up into groups (GL summary).</summary>
     [HttpGet("summary")]
+    [HttpGet("~/api/finance/accounting/chart-of-accounts/summary")]
     [ProducesResponseType(typeof(IEnumerable<GlSummaryNodeDto>), OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> Summary([FromQuery] DateTime? fromDate = null, [FromQuery] DateTime? toDate = null)
         => Ok(await _accountingService.GetGlSummaryAsync(GetTenantId(), fromDate, toDate));

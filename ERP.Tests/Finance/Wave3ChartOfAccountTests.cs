@@ -32,7 +32,7 @@ public class Wave3ChartOfAccountTests
         }, Tenant, User);
         Assert.NotEqual(Guid.Empty, cashId);
 
-        Assert.Equal(Guid.Empty, await svc.AddChartOfAccountAsync(new CreateChartOfAccountDto
+        await Assert.ThrowsAsync<ERP.Shared.Exceptions.ValidationException>(() => svc.AddChartOfAccountAsync(new CreateChartOfAccountDto
         {
             AccountCode = "1000",
             AccountName = "Dup",

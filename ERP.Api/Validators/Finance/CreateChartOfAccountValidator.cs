@@ -7,9 +7,10 @@ public class CreateChartOfAccountValidator : BaseValidator<CreateChartOfAccountD
 {
     public CreateChartOfAccountValidator()
     {
+        // Optional: a blank code is generated from the parent group.
         RuleFor(x => x.AccountCode)
-            .NotEmpty().WithMessage("Account code is required")
-            .MaximumLength(20).WithMessage("Account code cannot exceed 20 characters");
+            .MaximumLength(20).WithMessage("Account code cannot exceed 20 characters")
+            .When(x => !string.IsNullOrEmpty(x.AccountCode));
 
         RuleFor(x => x.AccountName)
             .NotEmpty().WithMessage("Account name is required")
