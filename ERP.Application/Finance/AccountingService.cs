@@ -266,25 +266,34 @@ public class AccountingService : IAccountingService
     }
 
     /// <summary>Posted lines for an account (and its sub-accounts, for a group) with opening and running balance.</summary>
-    public async Task<AccountTransactionsReportDto?> GetAccountTransactionsAsync(Guid accountId, Guid tenantId, DateTime? fromDate, DateTime? toDate)
+    public async Task<AccountTransactionsReportDto?> GetAccountTransactionsAsync(Guid accountId, Guid tenantId, DateTime? fromDate, DateTime? toDate,
+        bool includeSubAccounts = true, string? subledger = null)
     {
         var all = (await _accounts.GetAllAsync(tenantId)).ToList();
         var account = all.FirstOrDefault(a => a.AccountId == accountId);
         if (account == null || _db == null) return null;
 
         var ids = new HashSet<Guid> { accountId };
-        for (var grew = true; grew;)
+        var hasChildren = all.Any(a => a.ParentAccountId == accountId);
+        for (var grew = includeSubAccounts; grew;)
         {
             grew = false;
             foreach (var a in all.Where(a => a.ParentAccountId.HasValue && ids.Contains(a.ParentAccountId.Value) && !ids.Contains(a.AccountId)).ToList())
                 grew |= ids.Add(a.AccountId);
         }
-        var codes = all.Where(a => ids.Contains(a.AccountId)).ToDictionary(a => a.AccountId, a => a.AccountCode);
+        var byId = all.ToDictionary(a => a.AccountId);
         var normal = account.NormalBalance ?? DefaultNormalBalance(account.AccountType);
         decimal Signed(decimal dr, decimal cr) => normal == "Credit" ? cr - dr : dr - cr;
 
         var posted = _db.JournalEntries.AsNoTracking()
             .Where(e => e.TenantId == tenantId && ids.Contains(e.AccountId) && JournalStatuses.InLedger.Contains(e.Journal.Status));
+        // Sub-ledger view of a control account: lines tied to a document of one kind, or tied to none.
+        var kinds = await posted.Select(e => e.EntityReferenceTable ?? e.Journal.EntityReferenceTable).Distinct().ToListAsync();
+        var sub = subledger?.Trim();
+        if (!string.IsNullOrEmpty(sub) && !sub.Equals("all", StringComparison.OrdinalIgnoreCase))
+            posted = sub.Equals("unassigned", StringComparison.OrdinalIgnoreCase)
+                ? posted.Where(e => e.EntityReferenceTable == null && e.Journal.EntityReferenceTable == null)
+                : posted.Where(e => (e.EntityReferenceTable ?? e.Journal.EntityReferenceTable) == sub);
         var from = fromDate?.Date;
         var toExcl = toDate?.Date.AddDays(1);
 
@@ -292,6 +301,10 @@ public class AccountingService : IAccountingService
         {
             AccountId = account.AccountId, AccountCode = account.AccountCode, AccountName = account.AccountName,
             NormalBalance = normal, FromDate = from, ToDate = toDate?.Date,
+            AccountType = account.AccountType, ControlType = account.ControlType, IsGroup = hasChildren || !account.IsPostingAllowed,
+            IncludesSubAccounts = includeSubAccounts && hasChildren, Subledger = string.IsNullOrEmpty(sub) ? "all" : sub,
+            SubledgerKinds = kinds.Where(k => k != null).Select(k => k!).OrderBy(k => k).ToList(),
+            Path = Ancestors(account, byId).Select(a => new AccountPathItemDto { AccountId = a.AccountId, AccountCode = a.AccountCode, AccountName = a.AccountName }).ToList(),
         };
         if (from.HasValue)
         {
@@ -321,7 +334,8 @@ public class AccountingService : IAccountingService
             {
                 Date = l.JournalDate, JournalNumber = l.JournalNumber, JournalType = l.JournalType,
                 Description = string.IsNullOrWhiteSpace(l.Narration) ? l.Description : l.Narration,
-                AccountCode = codes.GetValueOrDefault(l.AccountId),
+                AccountCode = byId.GetValueOrDefault(l.AccountId)?.AccountCode,
+                AccountName = byId.GetValueOrDefault(l.AccountId)?.AccountName,
                 Debit = l.Debit, Credit = l.Credit, Balance = running, JournalId = l.JournalId,
                 SourceTable = l.EntityReferenceTable, SourceId = l.EntityReferenceId,
             });
@@ -330,6 +344,14 @@ public class AccountingService : IAccountingService
         }
         report.ClosingBalance = running;
         return report;
+    }
+
+    private static IEnumerable<ChartOfAccount> Ancestors(ChartOfAccount account, Dictionary<Guid, ChartOfAccount> byId)
+    {
+        var chain = new List<ChartOfAccount>();
+        for (var p = account.ParentAccountId; p != null && byId.TryGetValue(p.Value, out var parent) && chain.Count < 32; p = parent.ParentAccountId)
+            chain.Insert(0, parent);
+        return chain;
     }
 
     private sealed record SeedAccount(string Code, string Name, string Type, string? Parent, bool Postable = true, string? Control = null, string? Normal = null);

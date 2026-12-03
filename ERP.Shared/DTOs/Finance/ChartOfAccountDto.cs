@@ -100,6 +100,16 @@ public class AccountTransactionsReportDto
     public decimal TotalDebit { get; set; }
     public decimal TotalCredit { get; set; }
     public decimal ClosingBalance { get; set; }
+    public string AccountType { get; set; } = string.Empty;
+    public string? ControlType { get; set; }
+    public bool IsGroup { get; set; }
+    public bool IncludesSubAccounts { get; set; }
+    /// <summary>all | unassigned | a document table name.</summary>
+    public string Subledger { get; set; } = "all";
+    /// <summary>Document tables the account's lines come from, for the sub-ledger filter.</summary>
+    public List<string> SubledgerKinds { get; set; } = new();
+    /// <summary>Parent groups from the top down.</summary>
+    public List<AccountPathItemDto> Path { get; set; } = new();
     public List<AccountTransactionLineDto> Items { get; set; } = new();
 }
 
@@ -110,6 +120,7 @@ public class AccountTransactionLineDto
     public string JournalType { get; set; } = string.Empty;
     public string? Description { get; set; }
     public string? AccountCode { get; set; }
+    public string? AccountName { get; set; }
     public decimal Debit { get; set; }
     public decimal Credit { get; set; }
     /// <summary>Running balance in the account's normal direction.</summary>
@@ -118,6 +129,13 @@ public class AccountTransactionLineDto
     /// <summary>Document that created the journal (e.g. Invoices), for drill-back.</summary>
     public string? SourceTable { get; set; }
     public Guid? SourceId { get; set; }
+}
+
+public class AccountPathItemDto
+{
+    public Guid AccountId { get; set; }
+    public string AccountCode { get; set; } = string.Empty;
+    public string AccountName { get; set; } = string.Empty;
 }
 
 public static class GlControlTypes

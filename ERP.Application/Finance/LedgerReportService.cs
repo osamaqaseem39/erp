@@ -1,3 +1,4 @@
+using ERP.Application.Interfaces.Finance;
 using ERP.Domain.Finance;
 using ERP.Infrastructure.Database;
 using ERP.Shared.DTOs.Finance;
@@ -10,6 +11,7 @@ public interface ILedgerReportService
 {
     Task<LedgerJournalListDto> GetJournalsAsync(LedgerJournalQuery query, Guid tenantId);
     Task<IReadOnlyList<ControlAccountCardDto>> GetControlAccountsAsync(Guid tenantId, DateTime? asOf = null);
+    Task<FinancialStatementsDto> GetStatementsAsync(Guid tenantId, DateTime from, DateTime to);
 }
 
 public class LedgerReportService : ILedgerReportService
@@ -27,8 +29,67 @@ public class LedgerReportService : ILedgerReportService
     ];
 
     private readonly ERPDbContext _db;
+    private readonly IAccountingService _accounting;
 
-    public LedgerReportService(ERPDbContext db) => _db = db;
+    public LedgerReportService(ERPDbContext db, IAccountingService? accounting = null)
+    {
+        _db = db;
+        _accounting = accounting ?? new AccountingService(new ApplicationJournalRepositoryAdapter(db), new ApplicationChartOfAccountRepositoryAdapter(db), db);
+    }
+
+    public async Task<FinancialStatementsDto> GetStatementsAsync(Guid tenantId, DateTime from, DateTime to)
+    {
+        var f = from.Date;
+        var t = to.Date < f ? f : to.Date;
+        var r = new FinancialStatementsDto { From = f, To = t };
+        if (tenantId == Guid.Empty) return r;
+
+        // Same roll-up as the chart tree: cumulative to To, before From, and the period itself.
+        var asAt = (await _accounting.GetGlSummaryAsync(tenantId, null, t)).ToList();
+        var before = (await _accounting.GetGlSummaryAsync(tenantId, null, f.AddDays(-1))).ToList();
+        var period = (await _accounting.GetGlSummaryAsync(tenantId, f, t)).ToList();
+
+        static bool Is(GlSummaryNodeDto n, params string[] types) => types.Any(x => string.Equals(n.AccountType, x, StringComparison.OrdinalIgnoreCase));
+        static decimal Net(IEnumerable<GlSummaryNodeDto> roots, params string[] types) =>
+            roots.Where(n => Is(n, types)).Sum(n => n.Debit - n.Credit);
+        // Profit = income (credit) − expenses (debit) = −(net debit of income and expense accounts).
+        decimal Profit(List<GlSummaryNodeDto> roots) => -Net(roots, "Revenue", "Income", "Expense");
+
+        r.Assets = asAt.Where(n => Is(n, "Asset")).ToList();
+        r.Liabilities = asAt.Where(n => Is(n, "Liability")).ToList();
+        r.Equity = asAt.Where(n => Is(n, "Equity")).ToList();
+        r.RetainedEarnings = Profit(before);
+        r.ProfitForPeriod = Profit(period);
+        // Statement totals use each section's natural sign so contra accounts reduce their section.
+        r.TotalAssets = Net(asAt, "Asset");
+        r.TotalLiabilities = -Net(asAt, "Liability");
+        r.TotalEquity = -Net(asAt, "Equity") + r.RetainedEarnings + r.ProfitForPeriod;
+        r.BalanceCheck = Math.Round(r.TotalAssets - r.TotalLiabilities - r.TotalEquity, 2);
+
+        r.Income = period.Where(n => Is(n, "Revenue", "Income")).ToList();
+        r.Expenses = period.Where(n => Is(n, "Expense")).ToList();
+        r.TotalIncome = -Net(period, "Revenue", "Income");
+        r.TotalExpenses = Net(period, "Expense");
+
+        void Leaves(IEnumerable<GlSummaryNodeDto> ns)
+        {
+            foreach (var n in ns)
+            {
+                if (n.Children.Count > 0) { Leaves(n.Children); continue; }
+                var net = n.Debit - n.Credit;
+                if (net == 0) continue;
+                r.TrialBalance.Add(new TrialBalanceRowDto
+                {
+                    AccountId = n.AccountId, AccountCode = n.AccountCode, AccountName = n.AccountName, AccountType = n.AccountType,
+                    Debit = net > 0 ? net : 0, Credit = net < 0 ? -net : 0,
+                });
+            }
+        }
+        Leaves(asAt);
+        r.TrialBalanceDebit = r.TrialBalance.Sum(x => x.Debit);
+        r.TrialBalanceCredit = r.TrialBalance.Sum(x => x.Credit);
+        return r;
+    }
 
     public async Task<LedgerJournalListDto> GetJournalsAsync(LedgerJournalQuery query, Guid tenantId)
     {

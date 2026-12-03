@@ -94,10 +94,11 @@ public class ChartOfAccountsController : ERP.Api.Abstractions.ControllerBase
     [HttpGet("transactions")]
     [HttpGet("~/api/finance/accounting/chart-of-accounts/transactions")]
     [ProducesResponseType(typeof(AccountTransactionsReportDto), OpenApiResponseTypes.Ok)]
-    public async Task<IActionResult> Transactions([FromQuery] Guid accountId, [FromQuery] DateTime? fromDate = null, [FromQuery] DateTime? toDate = null)
+    public async Task<IActionResult> Transactions([FromQuery] Guid accountId, [FromQuery] DateTime? fromDate = null, [FromQuery] DateTime? toDate = null,
+        [FromQuery] bool includeSubAccounts = true, [FromQuery] string? subledger = null)
     {
         if (accountId == Guid.Empty) return BadRequest(new { error = "Choose an account." });
-        var report = await _accountingService.GetAccountTransactionsAsync(accountId, GetTenantId(), fromDate, toDate);
+        var report = await _accountingService.GetAccountTransactionsAsync(accountId, GetTenantId(), fromDate, toDate, includeSubAccounts, subledger);
         return report == null ? NotFound() : Ok(report);
     }
 

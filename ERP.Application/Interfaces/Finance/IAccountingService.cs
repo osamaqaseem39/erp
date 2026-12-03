@@ -16,7 +16,7 @@ public interface IAccountingService
     Task<ChartOfAccountDeleteCheckDto> CheckChartOfAccountDeleteAsync(Guid accountId, Guid tenantId);
     Task<bool> SetChartOfAccountStatusAsync(Guid accountId, bool isActive, Guid tenantId, Guid userId);
     Task<bool> ReorderChartOfAccountsAsync(ReorderChartOfAccountsDto dto, Guid tenantId, Guid userId);
-    Task<AccountTransactionsReportDto?> GetAccountTransactionsAsync(Guid accountId, Guid tenantId, DateTime? fromDate, DateTime? toDate);
+    Task<AccountTransactionsReportDto?> GetAccountTransactionsAsync(Guid accountId, Guid tenantId, DateTime? fromDate, DateTime? toDate, bool includeSubAccounts = true, string? subledger = null);
     Task<IEnumerable<GlSummaryNodeDto>> GetGlSummaryAsync(Guid tenantId, DateTime? fromDate, DateTime? toDate);
     /// <summary>Error text when a manual journal touches a control account, else null.</summary>
     Task<string?> CheckManualJournalAccountsAsync(IEnumerable<Guid> accountIds, Guid tenantId, Guid? allowedCashOrBank = null);
