@@ -741,6 +741,7 @@ public class ERPDbContext : DbContext
 
         modelBuilder.Entity<Department>(entity =>
         {
+            entity.ToTable("Departments", "HRM"); // live table is HRM.Departments; there is no dbo copy
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Name).IsRequired().HasMaxLength(200);
             entity.Property(e => e.Code).HasMaxLength(50);
@@ -758,6 +759,7 @@ public class ERPDbContext : DbContext
 
         modelBuilder.Entity<Benefit>(entity =>
         {
+            entity.ToTable("Benefits", "HRM"); // live table is HRM.Benefits; there is no dbo copy
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Name).IsRequired().HasMaxLength(200);
             entity.Property(e => e.Description).HasMaxLength(1000);
@@ -772,6 +774,7 @@ public class ERPDbContext : DbContext
 
         modelBuilder.Entity<EmployeeBenefitEnrollment>(entity =>
         {
+            entity.ToTable("EmployeeBenefitEnrollments", "HRM"); // live table is HRM.EmployeeBenefitEnrollments; there is no dbo copy
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Status).IsRequired().HasMaxLength(30);
             entity.Property(e => e.Reason).HasMaxLength(500);
@@ -2078,7 +2081,9 @@ public class ERPDbContext : DbContext
 
         modelBuilder.Entity<BudgetLine>(entity =>
         {
-            entity.ToTable("BudgetLines", "Finance");
+            // Finance.BudgetLines is the legacy BudgetHeaders design (FinanceModule_Schema.sql);
+            // this entity lives next to dbo.Budgets (see 20261203_Schema_Model_Alignment.sql).
+            entity.ToTable("BudgetLines");
             entity.HasKey(e => e.Id);
             entity.HasOne(e => e.Budget)
                 .WithMany(b => b.Lines)

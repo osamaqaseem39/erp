@@ -46,6 +46,6 @@ public interface IBankService
     Task<Guid> CreateReconciliationAsync(CreateBankReconciliationDto dto, Guid tenantId, Guid userId);
     Task<bool> CloseReconciliationAsync(Guid reconciliationId, Guid tenantId, Guid userId);
     Task<BankReconciliationDto?> GetReconciliationAsync(Guid reconciliationId, Guid tenantId);
-    Task<IEnumerable<BankReconciliationDto>> ListReconciliationsAsync(Guid bankAccountId, Guid tenantId, string? status = null);
+    Task<IEnumerable<BankReconciliationDto>> ListReconciliationsAsync(Guid? bankAccountId, Guid tenantId, string? status = null);
     Task<bool> SetTransactionReconciledAsync(Guid reconciliationId, Guid bankTxId, bool reconciled, Guid tenantId, Guid userId);
 }

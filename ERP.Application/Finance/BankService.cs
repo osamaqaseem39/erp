@@ -484,22 +484,24 @@ public class BankService : IBankService
     }
 
     public async Task<IEnumerable<BankReconciliationDto>> ListReconciliationsAsync(
-        Guid bankAccountId, Guid tenantId, string? status = null)
+        Guid? bankAccountId, Guid tenantId, string? status = null)
     {
         if (tenantId == Guid.Empty) return Array.Empty<BankReconciliationDto>();
         var q = _db.BankReconciliations.AsNoTracking()
-            .Where(r => r.BankAccountId == bankAccountId && r.TenantId == tenantId);
+            .Where(r => (bankAccountId == null || r.BankAccountId == bankAccountId) && r.TenantId == tenantId);
         if (!string.IsNullOrWhiteSpace(status))
             q = q.Where(r => r.Status == status);
         var rows = await q.OrderByDescending(r => r.ReconciliationDate).ToListAsync();
-        var account = await _accounts.GetByIdAsync(bankAccountId);
+        var names = new Dictionary<Guid, string?>();
         var result = new List<BankReconciliationDto>();
         foreach (var r in rows)
         {
+            if (!names.TryGetValue(r.BankAccountId, out var accountName))
+                names[r.BankAccountId] = accountName = (await _accounts.GetByIdAsync(r.BankAccountId))?.AccountName;
             var cleared = await ClearedNetAsync(r.ReconciliationId, tenantId);
             var count = await _db.BankTransactions.CountAsync(t =>
                 t.ReconciliationId == r.ReconciliationId && t.IsReconciled);
-            result.Add(MapReconciliation(r, account?.AccountName, cleared, count));
+            result.Add(MapReconciliation(r, accountName, cleared, count));
         }
         return result;
     }

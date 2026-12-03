@@ -30,10 +30,9 @@ public class BankReconciliationsController : ERP.Api.Abstractions.ControllerBase
 
     [HttpGet]
     [ProducesResponseType(typeof(IEnumerable<BankReconciliationDto>), OpenApiResponseTypes.Ok)]
-    public async Task<IActionResult> List([FromQuery] Guid bankAccountId, [FromQuery] string? status = null)
+    public async Task<IActionResult> List([FromQuery] Guid? bankAccountId = null, [FromQuery] string? status = null)
     {
-        if (bankAccountId == Guid.Empty)
-            return BadRequest(new ApiError { Status = 400, ErrorCode = ApiErrorCodes.ValidationError, Message = "bankAccountId is required." });
+        // Without an account, list reconciliations across all of the tenant's bank accounts.
         var result = await _service.ListReconciliationsAsync(bankAccountId, GetTenantId(), status);
         return Ok(result);
     }

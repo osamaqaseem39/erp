@@ -14,11 +14,11 @@ public class SerialNumberRepository : ISerialNumberRepository
         _context = context;
     }
 
-    public async Task<IEnumerable<SerialNumber>> GetByItemAsync(Guid itemId, Guid tenantId, string? status = null)
+    public async Task<IEnumerable<SerialNumber>> GetByItemAsync(Guid? itemId, Guid tenantId, string? status = null)
     {
         var query = _context.Set<SerialNumber>()
             .Include(sn => sn.Item)
-            .Where(sn => sn.ItemId == itemId && sn.TenantId == tenantId && sn.IsActive);
+            .Where(sn => (itemId == null || sn.ItemId == itemId) && sn.TenantId == tenantId && sn.IsActive);
 
         if (!string.IsNullOrEmpty(status))
             query = query.Where(sn => sn.Status == status);

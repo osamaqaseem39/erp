@@ -14,11 +14,11 @@ public class BatchNumberRepository : IBatchNumberRepository
         _context = context;
     }
 
-    public async Task<IEnumerable<BatchNumber>> GetByItemAsync(Guid itemId, Guid tenantId)
+    public async Task<IEnumerable<BatchNumber>> GetByItemAsync(Guid? itemId, Guid tenantId)
     {
         return await _context.Set<BatchNumber>()
             .Include(bn => bn.Item)
-            .Where(bn => bn.ItemId == itemId && bn.TenantId == tenantId && bn.IsActive)
+            .Where(bn => (itemId == null || bn.ItemId == itemId) && bn.TenantId == tenantId && bn.IsActive)
             .ToListAsync();
     }
 

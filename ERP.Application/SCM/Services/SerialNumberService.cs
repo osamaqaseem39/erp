@@ -15,7 +15,7 @@ public class SerialNumberService : ISerialNumberService
         _repository = repository;
     }
 
-    public async Task<IEnumerable<SerialNumberDto>> GetByItemAsync(Guid itemId, Guid tenantId, string? status = null)
+    public async Task<IEnumerable<SerialNumberDto>> GetByItemAsync(Guid? itemId, Guid tenantId, string? status = null)
     {
         var entities = await _repository.GetByItemAsync(itemId, tenantId, status);
         return entities.Select(_mapper.ToDto);
