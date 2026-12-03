@@ -5,12 +5,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ERP.Application.Finance;
 
-/// <summary>General ledger journal list, control-account reconciliation and division (cost centre) profit.</summary>
+/// <summary>General ledger journal list and control-account reconciliation.</summary>
 public interface ILedgerReportService
 {
     Task<LedgerJournalListDto> GetJournalsAsync(LedgerJournalQuery query, Guid tenantId);
     Task<IReadOnlyList<ControlAccountCardDto>> GetControlAccountsAsync(Guid tenantId, DateTime? asOf = null);
-    Task<DivisionsReportDto> GetDivisionsAsync(Guid tenantId, DateTime? from, DateTime? to);
 }
 
 public class LedgerReportService : ILedgerReportService
@@ -165,45 +164,6 @@ public class LedgerReportService : ILedgerReportService
             cards.Add(card);
         }
         return cards;
-    }
-
-    public async Task<DivisionsReportDto> GetDivisionsAsync(Guid tenantId, DateTime? from, DateTime? to)
-    {
-        var report = new DivisionsReportDto { From = from?.Date, To = to?.Date };
-        if (tenantId == Guid.Empty) return report;
-        var q = _db.JournalEntries.AsNoTracking().Where(e => e.TenantId == tenantId && e.Journal.Status == "Posted");
-        if (from.HasValue) { var f = from.Value.Date; q = q.Where(e => e.Journal.JournalDate >= f); }
-        if (to.HasValue) { var t = to.Value.Date.AddDays(1); q = q.Where(e => e.Journal.JournalDate < t); }
-
-        var rows = await (from e in q
-                          join a in _db.ChartOfAccounts.AsNoTracking().Where(a => a.TenantId == tenantId) on e.AccountId equals a.AccountId
-                          where a.AccountType == "Revenue" || a.AccountType == "Income" || a.AccountType == "Expense"
-                          group new { e.Debit, e.Credit } by new { e.CostCenterId, IsRevenue = a.AccountType != "Expense" } into g
-                          select new { g.Key.CostCenterId, g.Key.IsRevenue, Dr = g.Sum(x => x.Debit), Cr = g.Sum(x => x.Credit) })
-                         .ToListAsync();
-        var centres = await _db.CostCenters.AsNoTracking().Where(c => c.TenantId == tenantId)
-            .Select(c => new { c.CostCenterId, c.CostCenterName, c.CostCenterCode }).ToListAsync();
-
-        report.Items = rows.GroupBy(r => r.CostCenterId).Select(g =>
-        {
-            var c = centres.FirstOrDefault(x => x.CostCenterId == g.Key);
-            var revenue = g.Where(x => x.IsRevenue).Sum(x => x.Cr - x.Dr);
-            var expenses = g.Where(x => !x.IsRevenue).Sum(x => x.Dr - x.Cr);
-            return Row(g.Key, g.Key == null ? "No cost centre" : c?.CostCenterName ?? "Unknown cost centre", c?.CostCenterCode, revenue, expenses);
-        })
-        .OrderBy(r => r.CostCenterId == null).ThenBy(r => r.Code).ThenBy(r => r.Name).ToList();
-        report.Total = Row(null, "Total", null, report.Items.Sum(i => i.Revenue), report.Items.Sum(i => i.Expenses));
-        return report;
-    }
-
-    private static DivisionRowDto Row(Guid? id, string name, string? code, decimal revenue, decimal expenses)
-    {
-        var profit = revenue - expenses;
-        return new DivisionRowDto
-        {
-            CostCenterId = id, Name = name, Code = code, Revenue = revenue, Expenses = expenses, Profit = profit,
-            MarginPercent = revenue == 0 ? null : Math.Round(profit / revenue * 100, 1),
-        };
     }
 
     private static bool IsUnder(Guid accountId, HashSet<Guid> roots, List<ChartOfAccount> all)

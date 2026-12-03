@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace ERP.Api.Controllers.Finance;
 
-/// <summary>General ledger journal list, control accounts and divisions.</summary>
+/// <summary>General ledger journal list and control accounts.</summary>
 [ApiController]
 [Route("api/finance/ledger")]
 [Authorize]
@@ -30,9 +30,4 @@ public class LedgerReportsController : ERP.Api.Abstractions.ControllerBase
     [ProducesResponseType(typeof(IEnumerable<ControlAccountCardDto>), OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> ControlAccounts([FromQuery] DateTime? asOf = null) =>
         Ok(await _service.GetControlAccountsAsync(HttpContext.RequireTenantId(), asOf));
-
-    [HttpGet("divisions")]
-    [ProducesResponseType(typeof(DivisionsReportDto), OpenApiResponseTypes.Ok)]
-    public async Task<IActionResult> Divisions([FromQuery] DateTime? from = null, [FromQuery] DateTime? to = null) =>
-        Ok(await _service.GetDivisionsAsync(HttpContext.RequireTenantId(), from, to));
 }

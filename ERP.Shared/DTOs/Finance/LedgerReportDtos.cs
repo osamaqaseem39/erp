@@ -71,23 +71,3 @@ public class SubledgerRecordDto
     public string? Code { get; set; }
     public decimal Balance { get; set; }
 }
-
-public class DivisionRowDto
-{
-    public Guid? CostCenterId { get; set; }
-    public string Name { get; set; } = string.Empty;
-    public string? Code { get; set; }
-    public decimal Revenue { get; set; }
-    public decimal Expenses { get; set; }
-    public decimal Profit { get; set; }
-    /// <summary>Profit ÷ revenue × 100; null when there is no revenue.</summary>
-    public decimal? MarginPercent { get; set; }
-}
-
-public class DivisionsReportDto
-{
-    public DateTime? From { get; set; }
-    public DateTime? To { get; set; }
-    public List<DivisionRowDto> Items { get; set; } = new();
-    public DivisionRowDto Total { get; set; } = new() { Name = "Total" };
-}
