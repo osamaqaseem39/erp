@@ -59,5 +59,6 @@ public class AuditLogService : IAuditLogService
         IPAddress = entity.IpAddress,
         UserAgent = entity.UserAgent,
         Timestamp = entity.Timestamp,
+        CreatedAt = entity.CreatedAt == default ? entity.Timestamp : entity.CreatedAt,
     };
 }
