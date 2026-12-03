@@ -250,6 +250,7 @@ public static class ModuleServiceCollectionExtensions
         services.AddScoped<ERP.Application.Interfaces.Finance.IFollowupService, ERP.Application.Finance.FollowupService>();
         services.AddScoped<ERP.Application.Finance.AnalyticService>();
         services.AddScoped<ERP.Application.Interfaces.Finance.IAccountDefaultService, AccountDefaultService>();
+        services.AddScoped<IManualJournalService, ManualJournalService>();
         services.AddScoped<ERP.Application.Finance.IBudgetEnforcementService, ERP.Application.Finance.BudgetEnforcementService>();
         services.AddScoped<ERP.Application.Finance.IBudgetService, ERP.Application.Finance.BudgetService>();
         services.AddScoped<ERP.Application.Finance.IOpeningBalanceService, ERP.Application.Finance.OpeningBalanceService>();

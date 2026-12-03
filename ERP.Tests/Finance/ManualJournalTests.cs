@@ -1,0 +1,135 @@
+using ERP.Application.Finance;
+using ERP.Domain.Finance;
+using ERP.Infrastructure.Database;
+using ERP.Shared.DTOs.Finance;
+using ERP.Shared.Exceptions;
+using Microsoft.EntityFrameworkCore;
+
+namespace ERP.Tests.Finance;
+
+/// <summary>Journal vouchers: validation, posting, edit in place, delete, narration and detail links.</summary>
+public class ManualJournalTests
+{
+    private static readonly Guid Tenant = Guid.NewGuid();
+    private static readonly Guid User = Guid.NewGuid();
+    private static readonly DateTime Day = new(2026, 3, 10);
+
+    private static ERPDbContext Db() => new(new DbContextOptionsBuilder<ERPDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+
+    private static (ManualJournalService Vouchers, AccountingService Accounting) Svc(ERPDbContext db)
+    {
+        var acc = new AccountingService(new ApplicationJournalRepositoryAdapter(db), new ApplicationChartOfAccountRepositoryAdapter(db), db);
+        return (new ManualJournalService(db, acc), acc);
+    }
+
+    private static Guid Acc(ERPDbContext db, string code, string? control = null)
+    {
+        var id = Guid.NewGuid();
+        db.ChartOfAccounts.Add(new ChartOfAccount { Id = id, AccountId = id, TenantId = Tenant, AccountCode = code, AccountName = "A" + code, AccountType = "Expense", ControlType = control });
+        db.SaveChanges();
+        return id;
+    }
+
+    private static SaveJournalVoucherDto V(Guid dr, Guid cr, decimal a = 100, decimal b = 100, bool post = false, DateTime? date = null) => new()
+    {
+        Date = date ?? Day, Narration = "Accrue electricity", Post = post,
+        Lines = [new() { AccountId = dr, Debit = a }, new() { AccountId = cr, Credit = b }],
+    };
+
+    [Fact]
+    public async Task Rejects_Unbalanced_OneSided_And_Control_Lines()
+    {
+        await using var db = Db();
+        var (v, _) = Svc(db);
+        var a = Acc(db, "6100"); var b = Acc(db, "2104"); var ar = Acc(db, "1130", "Receivables");
+
+        var unbalanced = await Assert.ThrowsAsync<ValidationException>(() => v.CreateAsync(V(a, b, 100, 90), Tenant, User));
+        Assert.Contains("unbalanced", unbalanced.Message);
+        var both = V(a, b); both.Lines[0].Credit = 5;
+        await Assert.ThrowsAsync<ValidationException>(() => v.CreateAsync(both, Tenant, User));
+        await Assert.ThrowsAsync<ValidationException>(() => v.CreateAsync(V(a, ar), Tenant, User));
+        await Assert.ThrowsAsync<ValidationException>(() => v.CreateAsync(new SaveJournalVoucherDto { Date = Day, Lines = V(a, b).Lines }, Tenant, User));
+        Assert.Equal(0, await db.Journals.CountAsync());
+    }
+
+    [Fact]
+    public async Task Create_And_Post_In_One_Step_Then_Edit_Keeps_Number()
+    {
+        await using var db = Db();
+        var (v, _) = Svc(db);
+        var a = Acc(db, "6100"); var b = Acc(db, "2104"); var c = Acc(db, "2105");
+
+        var created = await v.CreateAsync(V(a, b, post: true), Tenant, User);
+        Assert.Equal("Posted", created.Status);
+        Assert.True(created.CanEdit);
+        Assert.Equal(100, created.TotalDebit);
+
+        var edited = await v.UpdateAsync(created.JournalId, V(a, c, 250, 250), Tenant, User);
+        Assert.Equal(created.JournalNumber, edited.JournalNumber);
+        Assert.Equal("Posted", edited.Status);
+        Assert.Equal(250, edited.TotalCredit);
+        Assert.Equal(c, edited.Lines[1].AccountId);
+        Assert.Equal(2, await db.JournalEntries.CountAsync());
+    }
+
+    [Fact]
+    public async Task Same_Key_Returns_The_Same_Voucher()
+    {
+        await using var db = Db();
+        var (v, _) = Svc(db);
+        var a = Acc(db, "6100"); var b = Acc(db, "2104");
+        var d1 = V(a, b); d1.IdempotencyKey = "k1";
+        var d2 = V(a, b); d2.IdempotencyKey = "k1";
+        Assert.Equal((await v.CreateAsync(d1, Tenant, User)).JournalId, (await v.CreateAsync(d2, Tenant, User)).JournalId);
+        Assert.Equal(1, await db.Journals.CountAsync());
+    }
+
+    [Fact]
+    public async Task Closed_Period_Blocks_Edit_And_Delete()
+    {
+        await using var db = Db();
+        var (v, _) = Svc(db);
+        var a = Acc(db, "6100"); var b = Acc(db, "2104");
+        var j = await v.CreateAsync(V(a, b, post: true), Tenant, User);
+        await new AccountingPeriodService(db).LockMonthAsync(new PeriodLockDto { Year = 2026, Month = 3, Reason = "closed" }, Tenant, User);
+
+        Assert.False((await v.GetAsync(j.JournalId, Tenant))!.CanEdit);
+        await Assert.ThrowsAsync<PeriodClosedException>(() => v.UpdateAsync(j.JournalId, V(a, b, 5, 5), Tenant, User));
+        await Assert.ThrowsAsync<PeriodClosedException>(() => v.DeleteAsync(j.JournalId, Tenant));
+        // Narration can still be corrected.
+        Assert.Equal("Fixed text", (await v.SetNarrationAsync(j.JournalId, "Fixed text", Tenant, User)).Narration);
+    }
+
+    [Fact]
+    public async Task Document_Journals_Cannot_Be_Edited_And_Reversal_Links_Show()
+    {
+        await using var db = Db();
+        var (v, acc) = Svc(db);
+        var a = Acc(db, "6100"); var b = Acc(db, "2104");
+        var j = await v.CreateAsync(V(a, b, post: true), Tenant, User);
+        (await db.Journals.SingleAsync()).EntityReferenceTable = "Invoices";
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<ValidationException>(() => v.DeleteAsync(j.JournalId, Tenant));
+
+        await acc.ReverseJournalAsync(j.JournalId, Tenant, User, "wrong", Day);
+        var detail = (await v.GetAsync(j.JournalId, Tenant))!;
+        Assert.Equal("Reversed", detail.Status);
+        Assert.NotNull(detail.ReversedByJournalNumber);
+        var rev = (await v.GetAsync(detail.ReversedByJournalId!.Value, Tenant))!;
+        Assert.Equal(j.JournalNumber, rev.ReversesJournalNumber);
+        Assert.False(rev.IsManual);
+    }
+
+    [Fact]
+    public async Task Delete_Removes_A_Manual_Journal()
+    {
+        await using var db = Db();
+        var (v, _) = Svc(db);
+        var a = Acc(db, "6100"); var b = Acc(db, "2104");
+        var j = await v.CreateAsync(V(a, b), Tenant, User);
+        await v.DeleteAsync(j.JournalId, Tenant);
+        Assert.Equal(0, await db.Journals.CountAsync());
+        Assert.Equal(0, await db.JournalEntries.CountAsync());
+    }
+}
