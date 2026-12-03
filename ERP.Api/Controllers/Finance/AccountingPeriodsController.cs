@@ -36,12 +36,14 @@ public class AccountingPeriodsController : ERP.Api.Abstractions.ControllerBase
 
     /// <summary>Close a calendar month. Postings dated in it are then refused (admins can still backdate).</summary>
     [HttpPost("lock")]
+    [RequirePermission("finance.accountingPeriods.lock")]
     [ProducesResponseType(typeof(PeriodMonthDto), OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> Lock([FromBody] PeriodLockDto dto) =>
         Ok(await _service.LockMonthAsync(dto, HttpContext.RequireTenantId(), User.RequireUserId()));
 
     /// <summary>Reopen a calendar month. Admin only.</summary>
     [HttpPost("unlock")]
+    [RequirePermission("finance.accountingPeriods.unlock")]
     [ProducesResponseType(typeof(PeriodMonthDto), OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> Unlock([FromBody] PeriodLockDto dto)
     {

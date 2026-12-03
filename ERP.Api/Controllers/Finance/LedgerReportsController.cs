@@ -1,5 +1,6 @@
 using ERP.Api.OpenApi;
 using ERP.Api.Security;
+using ERP.Api.Security.Permissions;
 using ERP.Application.Finance;
 using ERP.Shared.DTOs.Finance;
 using Microsoft.AspNetCore.Authorization;
@@ -10,6 +11,7 @@ namespace ERP.Api.Controllers.Finance;
 /// <summary>General ledger journal list and control accounts.</summary>
 [ApiController]
 [Route("api/finance/ledger")]
+[PermissionResource("finance.ledger")]
 [Authorize]
 [ProducesBadRequest]
 [ProducesUnauthorized]
@@ -27,6 +29,7 @@ public class LedgerReportsController : ERP.Api.Abstractions.ControllerBase
 
     /// <summary>Posts one document to the ledger (again returns the same journal).</summary>
     [HttpPost("post/{source}/{id:guid}")]
+    [RequirePermission("finance.ledger.post")]
     [ProducesResponseType(OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> PostDocument(string source, Guid id)
     {
@@ -44,7 +47,7 @@ public class LedgerReportsController : ERP.Api.Abstractions.ControllerBase
 
     /// <summary>Posts invoices, bills and payments that were posted before ledger wiring. Dry run by default.</summary>
     [HttpPost("backfill")]
-    [Authorize(Roles = "Admin,ADMIN,SuperAdmin,SUPER_ADMIN")]
+    [RequirePermission("finance.ledger.backfill")]
     [ProducesResponseType(typeof(PostingBackfillResultDto), OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> Backfill([FromQuery] bool dryRun = true) =>
         Ok(await _posting.BackfillAsync(HttpContext.RequireTenantId(), User.RequireUserId(), dryRun));
