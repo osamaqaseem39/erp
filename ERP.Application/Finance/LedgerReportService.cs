@@ -104,7 +104,7 @@ public class LedgerReportService : ILedgerReportService
         var end = (asOf ?? DateTime.UtcNow).Date.AddDays(1);
         var accounts = await _db.ChartOfAccounts.AsNoTracking().Where(a => a.TenantId == tenantId).ToListAsync();
         var sums = await _db.JournalEntries.AsNoTracking()
-            .Where(e => e.TenantId == tenantId && e.Journal.Status == "Posted" && e.Journal.JournalDate < end)
+            .Where(e => e.TenantId == tenantId && JournalStatuses.InLedger.Contains(e.Journal.Status) && e.Journal.JournalDate < end)
             .GroupBy(e => e.AccountId)
             .Select(g => new { g.Key, Dr = g.Sum(x => x.Debit), Cr = g.Sum(x => x.Credit) })
             .ToDictionaryAsync(x => x.Key, x => x.Dr - x.Cr);
