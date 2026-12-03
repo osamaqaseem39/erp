@@ -21,22 +21,42 @@ public class AuditLogRepository : TenantScopedRepositoryBase, IAuditLogRepositor
 
     private IQueryable<AuditLog> Logs => Scoped(Context.AuditLogs.AsNoTracking());
 
-    public async Task<AuditLog?> GetByIdAsync(Guid id) => await Logs.FirstOrDefaultAsync(a => a.Id == id);
+    public async Task<AuditLog?> GetByIdAsync(Guid id)
+    {
+        var log = await Logs.FirstOrDefaultAsync(a => a.Id == id);
+        if (log != null) await WithUsers(new List<AuditLog> { log });
+        return log;
+    }
+
+    /// <summary>
+    /// Attach each entry's user so the API can show who made the change. A separate lookup, not
+    /// Include: User is a required navigation, so Include would inner-join and silently drop entries
+    /// whose user no longer exists (deleted users, system writes).
+    /// </summary>
+    private async Task<List<AuditLog>> WithUsers(List<AuditLog> logs)
+    {
+        var ids = logs.Select(l => l.UserId).Where(id => id != Guid.Empty).Distinct().ToList();
+        if (ids.Count == 0) return logs;
+        var users = await Context.Users.AsNoTracking().Where(u => ids.Contains(u.Id)).ToDictionaryAsync(u => u.Id);
+        foreach (var l in logs)
+            if (users.TryGetValue(l.UserId, out var u)) l.User = u;
+        return logs;
+    }
 
     public async Task<IEnumerable<AuditLog>> GetAllAsync() =>
-        await Logs.OrderByDescending(a => a.Timestamp).Take(PagedRequest.MaxPageSize).ToListAsync();
+        await WithUsers(await Logs.OrderByDescending(a => a.Timestamp).Take(PagedRequest.MaxPageSize).ToListAsync());
 
     public async Task<IEnumerable<AuditLog>> GetByEntityAsync(string entityName, string entityId) =>
-        await Logs.Where(a => a.EntityName == entityName && a.EntityId == entityId).OrderByDescending(a => a.Timestamp).ToListAsync();
+        await WithUsers(await Logs.Where(a => a.EntityName == entityName && a.EntityId == entityId).OrderByDescending(a => a.Timestamp).ToListAsync());
 
     public async Task<IEnumerable<AuditLog>> GetByUserAsync(Guid userId) =>
-        await Logs.Where(a => a.UserId == userId).OrderByDescending(a => a.Timestamp).Take(PagedRequest.MaxPageSize).ToListAsync();
+        await WithUsers(await Logs.Where(a => a.UserId == userId).OrderByDescending(a => a.Timestamp).Take(PagedRequest.MaxPageSize).ToListAsync());
 
     public async Task<IEnumerable<AuditLog>> GetByActionAsync(string action) =>
-        await Logs.Where(a => a.Action == action).OrderByDescending(a => a.Timestamp).Take(PagedRequest.MaxPageSize).ToListAsync();
+        await WithUsers(await Logs.Where(a => a.Action == action).OrderByDescending(a => a.Timestamp).Take(PagedRequest.MaxPageSize).ToListAsync());
 
     public async Task<IEnumerable<AuditLog>> GetByDateRangeAsync(DateTime startDate, DateTime endDate) =>
-        await Logs.Where(a => a.Timestamp >= startDate && a.Timestamp <= endDate).OrderByDescending(a => a.Timestamp).Take(PagedRequest.MaxPageSize).ToListAsync();
+        await WithUsers(await Logs.Where(a => a.Timestamp >= startDate && a.Timestamp <= endDate).OrderByDescending(a => a.Timestamp).Take(PagedRequest.MaxPageSize).ToListAsync());
 
     public async Task<PagedResult<AuditLog>> GetPagedAsync(AuditLogPagedQuery query, bool allTenants = false, CancellationToken cancellationToken = default)
     {
@@ -53,6 +73,8 @@ public class AuditLogRepository : TenantScopedRepositoryBase, IAuditLogRepositor
 
         // Newest first unless the caller chose a sort.
         if (string.IsNullOrWhiteSpace(query.SortBy)) query.SortDescending = true;
-        return await logs.ToPagedResultAsync(query, SortFields, cancellationToken);
+        var page = await logs.ToPagedResultAsync(query, SortFields, cancellationToken);
+        await WithUsers(page.Items);
+        return page;
     }
 }
