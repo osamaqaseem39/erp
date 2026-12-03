@@ -12,12 +12,14 @@ public class BillService : IBillService
     private readonly IBillRepository _repository;
     private readonly IPaymentService? _payments;
     private readonly ERPDbContext? _db;
+    private readonly IDocumentPostingService? _posting;
 
-    public BillService(IBillRepository repository, IPaymentService? payments = null, ERPDbContext? db = null)
+    public BillService(IBillRepository repository, IPaymentService? payments = null, ERPDbContext? db = null, IDocumentPostingService? posting = null)
     {
         _repository = repository;
         _payments = payments;
         _db = db;
+        _posting = posting;
     }
 
     public async Task<BillDto?> GetByIdAsync(Guid id, Guid tenantId)
@@ -247,6 +249,8 @@ public class BillService : IBillService
         if (applied > 0.01m)
             throw new InvalidOperationException("Void applied payments before voiding the bill");
 
+        if (_posting != null)
+            await _posting.ReverseAsync(DocumentPostingService.Bills, entity.BillId != Guid.Empty ? entity.BillId : entity.Id, tenantId, userId, $"Bill {entity.BillNumber} voided");
         entity.Status = "Cancelled";
         entity.Balance = 0;
         entity.IsLocked = true;

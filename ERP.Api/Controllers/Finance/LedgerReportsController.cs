@@ -17,9 +17,37 @@ namespace ERP.Api.Controllers.Finance;
 public class LedgerReportsController : ERP.Api.Abstractions.ControllerBase
 {
     private readonly ILedgerReportService _service;
+    private readonly IDocumentPostingService _posting;
 
-    public LedgerReportsController(ILedgerReportService service, ILogger<LedgerReportsController> logger) : base(logger) =>
+    public LedgerReportsController(ILedgerReportService service, IDocumentPostingService posting, ILogger<LedgerReportsController> logger) : base(logger)
+    {
         _service = service;
+        _posting = posting;
+    }
+
+    /// <summary>Posts one document to the ledger (again returns the same journal).</summary>
+    [HttpPost("post/{source}/{id:guid}")]
+    [ProducesResponseType(OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> PostDocument(string source, Guid id)
+    {
+        var tenant = HttpContext.RequireTenantId();
+        var user = User.RequireUserId();
+        var journalId = source.ToLowerInvariant() switch
+        {
+            "invoices" => await _posting.PostInvoiceAsync(id, tenant, user),
+            "bills" => await _posting.PostBillAsync(id, tenant, user),
+            "payments" => await _posting.PostPaymentAsync(id, tenant, user),
+            _ => throw new ERP.Shared.Exceptions.ValidationException("Source must be invoices, bills or payments."),
+        };
+        return Ok(new { JournalId = journalId });
+    }
+
+    /// <summary>Posts invoices, bills and payments that were posted before ledger wiring. Dry run by default.</summary>
+    [HttpPost("backfill")]
+    [Authorize(Roles = "Admin,ADMIN,SuperAdmin,SUPER_ADMIN")]
+    [ProducesResponseType(typeof(PostingBackfillResultDto), OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> Backfill([FromQuery] bool dryRun = true) =>
+        Ok(await _posting.BackfillAsync(HttpContext.RequireTenantId(), User.RequireUserId(), dryRun));
 
     [HttpGet("journals")]
     [ProducesResponseType(typeof(LedgerJournalListDto), OpenApiResponseTypes.Ok)]

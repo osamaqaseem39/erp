@@ -10,15 +10,18 @@ public class InvoiceService : IInvoiceService
     private readonly ERP.Application.Interfaces.Finance.IInvoiceRepository _repository;
     private readonly IInvoiceDeliveryNotifier _deliveryNotifier;
     private readonly ITaxTransactionService? _taxTransactions;
+    private readonly IDocumentPostingService? _posting;
 
     public InvoiceService(
         ERP.Application.Interfaces.Finance.IInvoiceRepository repository,
         IInvoiceDeliveryNotifier? deliveryNotifier = null,
-        ITaxTransactionService? taxTransactions = null)
+        ITaxTransactionService? taxTransactions = null,
+        IDocumentPostingService? posting = null)
     {
         _repository = repository;
         _deliveryNotifier = deliveryNotifier ?? new NullInvoiceDeliveryNotifier();
         _taxTransactions = taxTransactions;
+        _posting = posting;
     }
 
     public async Task<Guid> AddInvoiceAsync(InvoiceCreateDto dto, Guid tenantId, Guid userId)
@@ -45,6 +48,8 @@ public class InvoiceService : IInvoiceService
 
     public async Task<Guid> PostInvoiceAsync(Guid invoiceId, Guid tenantId, Guid postedBy)
     {
+        // Ledger first: a missing mapping or closed period stops the post before the status changes.
+        if (_posting != null) await _posting.PostInvoiceAsync(invoiceId, tenantId, postedBy);
         var success = await _repository.PostInvoiceAsync(invoiceId, tenantId, postedBy);
         if (!success) return Guid.Empty;
 
@@ -79,6 +84,8 @@ public class InvoiceService : IInvoiceService
         var applied = Math.Round(invoice.TotalAmount - invoice.Balance, 2);
         if (applied > 0.01m) return false;
 
+        if (_posting != null)
+            await _posting.ReverseAsync(DocumentPostingService.Invoices, invoice.InvoiceId != Guid.Empty ? invoice.InvoiceId : invoice.Id, tenantId, userId, $"Invoice {invoice.InvoiceNumber} voided");
         invoice.Status = "Cancelled";
         invoice.Balance = 0;
         invoice.IsLocked = true;
@@ -287,6 +294,7 @@ public class InvoiceService : IInvoiceService
 
     public async Task<Guid> PostBillAsync(Guid billId, Guid tenantId, Guid postedBy)
     {
+        if (_posting != null) await _posting.PostBillAsync(billId, tenantId, postedBy);
         var ok = await _repository.PostBillAsync(billId, tenantId, postedBy);
         if (!ok) return Guid.Empty;
 

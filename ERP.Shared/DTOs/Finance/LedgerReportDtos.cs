@@ -111,3 +111,22 @@ public class TrialBalanceRowDto
     public decimal Debit { get; set; }
     public decimal Credit { get; set; }
 }
+
+/// <summary>Result of posting documents that were posted before ledger wiring existed.</summary>
+public class PostingBackfillResultDto
+{
+    public bool DryRun { get; set; }
+    public int Found { get; set; }
+    public int Posted { get; set; }
+    public int Skipped { get; set; }
+    public List<PostingBackfillItemDto> Items { get; set; } = new();
+}
+
+public class PostingBackfillItemDto
+{
+    public string SourceTable { get; set; } = string.Empty;
+    public Guid SourceId { get; set; }
+    public string Number { get; set; } = string.Empty;
+    public Guid? JournalId { get; set; }
+    public string Result { get; set; } = string.Empty;
+}
