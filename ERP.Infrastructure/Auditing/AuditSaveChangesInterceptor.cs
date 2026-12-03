@@ -27,6 +27,12 @@ public sealed class AuditSaveChangesInterceptor : SaveChangesInterceptor
     /// <summary>Tables that are themselves logs or high-volume session state.</summary>
     private static readonly HashSet<Type> ExcludedTypes = [typeof(AuditLog), typeof(SystemLog), typeof(UserSession), typeof(RefreshToken)];
 
+    /// <summary>
+    /// Shared lookup tables that are not BaseEntity (no Id/TenantId) but still change the books.
+    /// Logged under the acting user's tenant, keyed by their primary key.
+    /// </summary>
+    private static readonly HashSet<Type> SharedAuditedTypes = [typeof(ERP.Domain.Finance.Currency), typeof(ERP.Domain.Finance.ExchangeRate)];
+
     /// <summary>Never written to the audit trail in clear text.</summary>
     private static readonly HashSet<string> SecretProperties = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -66,16 +72,18 @@ public sealed class AuditSaveChangesInterceptor : SaveChangesInterceptor
 
         context.ChangeTracker.DetectChanges();
         var logs = new List<AuditLog>();
-        foreach (var entry in context.ChangeTracker.Entries<BaseEntity>().ToList())
+        foreach (var entry in context.ChangeTracker.Entries().ToList())
         {
-            if (ExcludedTypes.Contains(entry.Entity.GetType())) continue;
+            var type = entry.Entity.GetType();
+            if (ExcludedTypes.Contains(type)) continue;
+            if (entry.Entity is not BaseEntity && !SharedAuditedTypes.Contains(type)) continue;
             var log = BuildLog(entry, userId);
             if (log != null) logs.Add(log);
         }
         if (logs.Count > 0) context.Set<AuditLog>().AddRange(logs);
     }
 
-    private AuditLog? BuildLog(EntityEntry<BaseEntity> entry, Guid userId)
+    private AuditLog? BuildLog(EntityEntry entry, Guid userId)
     {
         string action;
         Dictionary<string, object?>? before = null;
@@ -108,7 +116,8 @@ public sealed class AuditSaveChangesInterceptor : SaveChangesInterceptor
                 return null;
         }
 
-        var tenantId = entry.Entity.TenantId != Guid.Empty ? entry.Entity.TenantId : _audit.TenantId ?? Guid.Empty;
+        var own = entry.Entity is BaseEntity b && b.TenantId != Guid.Empty ? b.TenantId : Guid.Empty;
+        var tenantId = own != Guid.Empty ? own : _audit.TenantId ?? Guid.Empty;
         if (tenantId == Guid.Empty) return null;
 
         return new AuditLog
@@ -117,7 +126,7 @@ public sealed class AuditSaveChangesInterceptor : SaveChangesInterceptor
             UserId = userId,
             Action = action,
             EntityName = entry.Entity.GetType().Name,
-            EntityId = entry.Entity.Id.ToString(),
+            EntityId = Truncate(KeyOf(entry), 100),
             OldValues = Serialize(before),
             NewValues = Serialize(after),
             IpAddress = Truncate(_audit.IpAddress, 50),
@@ -126,7 +135,11 @@ public sealed class AuditSaveChangesInterceptor : SaveChangesInterceptor
         };
     }
 
-    private static object? Value(EntityEntry<BaseEntity> entry, string property, object? value)
+    private static string KeyOf(EntityEntry entry) => entry.Entity is BaseEntity b
+        ? b.Id.ToString()
+        : string.Join("|", entry.Metadata.FindPrimaryKey()?.Properties.Select(p => entry.Property(p.Name).CurrentValue?.ToString()) ?? []);
+
+    private static object? Value(EntityEntry entry, string property, object? value)
     {
         if (value is null) return null;
         if (SecretProperties.Contains(property)) return Redacted;

@@ -56,6 +56,8 @@ builder.Services.AddControllers(options =>
     {
         // Every endpoint requires the permission derived from its route (see EndpointPermissions).
         options.Filters.Add<ERP.Api.Security.Permissions.PermissionAuthorizationFilter>();
+        // CreatedBy/UpdatedBy always come from the token, never the request body.
+        options.Filters.Add<ERP.Api.Security.StampActorFilter>();
     })
     .ConfigureApiBehaviorOptions(options =>
     {
