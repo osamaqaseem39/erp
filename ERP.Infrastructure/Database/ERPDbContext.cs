@@ -336,7 +336,7 @@ public class ERPDbContext : DbContext
             entity.Ignore(e => e.TaxId);
             entity.Ignore(e => e.Address);
             entity.Ignore(e => e.PostalCode);
-            entity.Ignore(e => e.Currency);
+            entity.Property(e => e.Currency).IsRequired().HasMaxLength(3).HasDefaultValue("USD");
         });
 
         modelBuilder.Entity<FiscalYear>(entity =>

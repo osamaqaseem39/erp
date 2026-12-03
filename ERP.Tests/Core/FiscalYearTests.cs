@@ -38,13 +38,13 @@ public class FiscalYearTests
         }, Tenant, User);
         Assert.NotEqual(Guid.Empty, id1);
 
-        var overlap = await svc.CreateAsync(new CreateFiscalYearDto
+        var overlap = await Assert.ThrowsAsync<ERP.Shared.Exceptions.ValidationException>(() => svc.CreateAsync(new CreateFiscalYearDto
         {
             Name = "Overlap",
             StartDate = new DateTime(2025, 6, 1),
             EndDate = new DateTime(2026, 5, 31)
-        }, Tenant, User);
-        Assert.Equal(Guid.Empty, overlap);
+        }, Tenant, User));
+        Assert.Contains("startDate", overlap.FieldErrors!.Keys);
 
         var id2 = await svc.CreateAsync(new CreateFiscalYearDto
         {
