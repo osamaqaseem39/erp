@@ -103,11 +103,12 @@ public class PermissionService : IPermissionService
     {
         Id = entity.Id,
         TenantId = entity.TenantId,
-        Name = entity.Name,
+        // Name/Module/Action are not stored (EF ignores them); derive from the stored columns.
+        Name = string.IsNullOrWhiteSpace(entity.Name) ? $"{entity.ModuleName}.{entity.ActionName}" : entity.Name,
         Description = entity.Description,
-        Module = entity.Module,
+        Module = string.IsNullOrWhiteSpace(entity.Module) ? entity.ModuleName.Split('.')[0] : entity.Module,
         ModuleName = entity.ModuleName,
-        Action = entity.Action,
+        Action = string.IsNullOrWhiteSpace(entity.Action) ? entity.ActionName : entity.Action,
         ActionName = entity.ActionName,
         IsActive = entity.IsActive,
         CreatedAt = entity.CreatedAt,
