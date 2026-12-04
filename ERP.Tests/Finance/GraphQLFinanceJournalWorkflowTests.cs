@@ -72,24 +72,13 @@ public class GraphQLFinanceJournalWorkflowTests
             db).GetJournalByIdAsync(journalId, Tenant);
         Assert.Equal("Posted", afterPost!.Status);
 
-        Assert.Equal(journalId, await gql.UnpostJournal(journalId, Tenant, Approver));
+        // Unpost is refused: a posted journal is undone only by reversal.
+        await Assert.ThrowsAsync<ERP.Shared.Exceptions.ValidationException>(() => gql.UnpostJournal(journalId, Tenant, Approver));
         afterPost = await new AccountingService(
             new ApplicationJournalRepositoryAdapter(db),
             new ApplicationChartOfAccountRepositoryAdapter(db),
             db).GetJournalByIdAsync(journalId, Tenant);
-        Assert.Equal("Draft", afterPost!.Status);
-
-        Assert.Equal(journalId, await gql.ApproveJournal(journalId, Tenant, Approver));
-        Assert.Equal(journalId, await gql.RejectJournal(journalId, Tenant, Approver, "fix"));
-        afterPost = await new AccountingService(
-            new ApplicationJournalRepositoryAdapter(db),
-            new ApplicationChartOfAccountRepositoryAdapter(db),
-            db).GetJournalByIdAsync(journalId, Tenant);
-        Assert.Equal("Draft", afterPost!.Status);
-
-        // Re-approve + post so cheque status can update on a voucher with ChequeNumber
-        Assert.Equal(journalId, await gql.ApproveJournal(journalId, Tenant, Approver));
-        Assert.Equal(journalId, await gql.PostJournal(journalId, Tenant, Approver));
+        Assert.Equal("Posted", afterPost!.Status);
 
         var withCheque = await gql.SetJournalChequeStatus(
             journalId,

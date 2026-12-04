@@ -79,6 +79,22 @@ public class ManualJournalTests
     }
 
     [Fact]
+    public async Task Post_Outside_A_Fiscal_Year_Saves_Nothing()
+    {
+        await using var db = Db();
+        var (v, _) = Svc(db);
+        var a = Acc(db, "6100"); var b = Acc(db, "2104");
+
+        // FIN-011: "Post" either posts or leaves nothing behind; no stray draft.
+        var ex = await Assert.ThrowsAsync<ValidationException>(() => v.CreateAsync(V(a, b, post: true, date: new DateTime(1999, 6, 1)), Tenant, User));
+        Assert.Contains("No fiscal year", ex.Message);
+        Assert.Equal(0, await db.Journals.CountAsync());
+
+        // Saving as a draft outside a fiscal year is still allowed.
+        Assert.Equal("Draft", (await v.CreateAsync(V(a, b, date: new DateTime(1999, 6, 1)), Tenant, User)).Status);
+    }
+
+    [Fact]
     public async Task Same_Key_Returns_The_Same_Voucher()
     {
         await using var db = Db();

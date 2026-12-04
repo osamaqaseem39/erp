@@ -186,36 +186,12 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
         var journal = await GetByIdAsync(journalId, tenantId);
         if (journal == null) return false;
         if (!string.Equals(journal.Status, "Posted", StringComparison.OrdinalIgnoreCase)) return false;
-        await PeriodGuard.EnsureOpenAsync(_db, tenantId, journal.JournalDate, CanBackdate);
-
-        journal.Status = "Draft";
-        journal.PostedAt = null;
-        journal.PostedBy = null;
-        journal.ApprovedAt = null;
-        journal.ApprovedBy = null;
-        journal.FinancialYearId = null;
-        journal.IsLocked = false;
-        journal.UpdatedBy = unpostedBy.ToString();
-        journal.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync();
-        return true;
+        // Posted entries are final: the only way back is a reversal, which leaves both entries on record.
+        throw new ValidationException("A posted journal can't be unposted. Reverse it instead.");
     }
 
-    /// <summary>The open fiscal year covering the date; posting outside one is refused.</summary>
-    private async Task<Guid> RequireFiscalYearAsync(Guid tenantId, DateTime date)
-    {
-        var d = date.Date;
-        var fy = await _db.FiscalYears
-            .Where(f => f.TenantId == tenantId && f.StartDate <= d && f.EndDate >= d)
-            .OrderByDescending(f => f.StartDate)
-            .Select(f => new { f.FiscalYearId, f.Name, f.Status })
-            .FirstOrDefaultAsync();
-        if (fy == null)
-            throw ValidationException.ForField("date", $"No fiscal year covers {d:dd MMM yyyy}. Add one under Setup → Fiscal years, then post.");
-        if (!string.Equals(fy.Status, "Active", StringComparison.OrdinalIgnoreCase))
-            throw ValidationException.ForField("date", $"Fiscal year {fy.Name} is {fy.Status.ToLowerInvariant()}; nothing can be posted into it.");
-        return fy.FiscalYearId;
-    }
+    private Task<Guid> RequireFiscalYearAsync(Guid tenantId, DateTime date) =>
+        PeriodGuard.RequireFiscalYearAsync(_db, tenantId, date);
 
     public async Task<bool> ReverseJournalAsync(Guid journalId, Guid tenantId, Guid reversedBy, string? reversalReason = null, DateTime? reversalDate = null)
     {

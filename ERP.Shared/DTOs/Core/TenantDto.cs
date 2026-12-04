@@ -60,6 +60,8 @@ public class TenantSetupDto
     public string? AdminFirstName { get; set; }
     public string? AdminLastName { get; set; }
     public string? AdminPassword { get; set; }
+    /// <summary>Month the fiscal year starts (1-12). Defaults to 7 (July-June). Used only when the tenant has no fiscal year yet.</summary>
+    public int? FiscalYearStartMonth { get; set; }
 }
 
 public class TenantSetupResultDto
@@ -69,6 +71,7 @@ public class TenantSetupResultDto
     public bool CompanyCreated { get; set; }
     public int PermissionsAdded { get; set; }
     public int RolesCreated { get; set; }
+    public string? FiscalYearCreated { get; set; }
     public Guid? AdminUserId { get; set; }
     public string? AdminEmail { get; set; }
 }

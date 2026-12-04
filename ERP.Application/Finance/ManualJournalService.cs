@@ -54,6 +54,8 @@ public class ManualJournalService : IManualJournalService
         }
         var lines = await ValidateAsync(dto, tenantId);
         await PeriodGuard.EnsureOpenAsync(_db, tenantId, dto.Date, _caller?.CanBackdate == true);
+        // Check posting rules up front, so "Post" either posts or saves nothing (FIN-011).
+        if (dto.Post) await PeriodGuard.RequireFiscalYearAsync(_db, tenantId, dto.Date);
         var currency = await _db.Companies.AsNoTracking().Where(c => c.TenantId == tenantId)
             .Select(c => c.Currency).FirstOrDefaultAsync();
 
@@ -91,6 +93,7 @@ public class ManualJournalService : IManualJournalService
         var canBackdate = _caller?.CanBackdate == true;
         await PeriodGuard.EnsureOpenAsync(_db, tenantId, journal.JournalDate, canBackdate);
         await PeriodGuard.EnsureOpenAsync(_db, tenantId, dto.Date, canBackdate);
+        if (dto.Post) await PeriodGuard.RequireFiscalYearAsync(_db, tenantId, dto.Date);
 
         journal.JournalDate = dto.Date.Date;
         journal.Description = dto.Narration!.Trim();

@@ -81,7 +81,7 @@ public class PeriodLockTests
         Assert.NotEqual(Guid.Empty, await Svc(db).PostJournalAsync(april, Tenant, User));
 
         Assert.NotEqual(Guid.Empty, await Svc(db, backdate: true).PostJournalAsync(blocked, Tenant, User));
-        await Assert.ThrowsAsync<PeriodClosedException>(() => Svc(db).UnpostJournalAsync(blocked, Tenant, User));
+        await Assert.ThrowsAsync<ValidationException>(() => Svc(db).UnpostJournalAsync(blocked, Tenant, User));
     }
 
     [Fact]

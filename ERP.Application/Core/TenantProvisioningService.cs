@@ -51,6 +51,8 @@ public class TenantProvisioningService : ITenantProvisioningService
                 throw new ValidationException($"{email} already has a login in this tenant.");
         }
 
+        var startMonth = dto.FiscalYearStartMonth ?? 7;
+        if (startMonth is < 1 or > 12) throw new ValidationException("Fiscal year start month must be 1-12.");
         var currency = string.IsNullOrWhiteSpace(dto.Currency) ? "USD" : dto.Currency.Trim().ToUpperInvariant();
         if (currency.Length != 3 || !currency.All(char.IsLetter))
             throw new ValidationException("Currency must be a 3-letter ISO code, e.g. PKR.");
@@ -77,6 +79,21 @@ public class TenantProvisioningService : ITenantProvisioningService
 
         var seed = await _rbac.SeedTenantAsync(tenantId);
 
+        // Posting needs a fiscal year, so a new company starts with the one covering today.
+        string? yearCreated = null;
+        if (!await _db.FiscalYears.AnyAsync(f => f.TenantId == tenantId))
+        {
+            var year = CurrentFiscalYear(DateTime.UtcNow.Date, startMonth);
+            _db.FiscalYears.Add(new FiscalYear
+            {
+                Id = year.Id, FiscalYearId = year.Id, TenantId = tenantId, Name = year.Name,
+                StartDate = year.Start, EndDate = year.End, Status = "Active", IsActive = true,
+                CreatedAt = DateTime.UtcNow, CreatedBy = actor,
+            });
+            await _db.SaveChangesAsync();
+            yearCreated = year.Name;
+        }
+
         Guid? adminId = null;
         if (wantsAdmin)
         {
@@ -101,9 +118,20 @@ public class TenantProvisioningService : ITenantProvisioningService
             CompanyCreated = companyCreated,
             PermissionsAdded = seed.PermissionsAdded,
             RolesCreated = seed.RolesCreated,
+            FiscalYearCreated = yearCreated,
             AdminUserId = adminId,
             AdminEmail = wantsAdmin ? email : null,
         };
+    }
+
+    /// <summary>The fiscal year containing <paramref name="today"/>, e.g. FY 2026-27 for July-June.</summary>
+    public static (Guid Id, string Name, DateTime Start, DateTime End) CurrentFiscalYear(DateTime today, int startMonth)
+    {
+        var startYear = today.Month >= startMonth ? today.Year : today.Year - 1;
+        var start = new DateTime(startYear, startMonth, 1);
+        var end = start.AddYears(1).AddDays(-1);
+        var name = start.Year == end.Year ? $"FY {start.Year}" : $"FY {start.Year}-{end.Year % 100:00}";
+        return (Guid.NewGuid(), name, start, end);
     }
 
     /// <summary>A user row with every NOT NULL column filled (the Users table predates nullable columns).</summary>

@@ -221,7 +221,7 @@ public class AccountsCoaCpvTests
     }
 
     [Fact]
-    public async Task Unpost_Returns_To_Draft()
+    public async Task Unpost_Is_Refused_For_Posted_Journals()
     {
         await using var db = Db();
         var svc = Svc(db);
@@ -252,11 +252,11 @@ public class AccountsCoaCpvTests
         Assert.Equal(id, await svc.PostJournalAsync(id, Tenant, Approver, allowPostWithoutApprove: false));
         Assert.Equal("Posted", (await svc.GetJournalByIdAsync(id, Tenant))!.Status);
 
-        Assert.Equal(id, await svc.UnpostJournalAsync(id, Tenant, Approver));
-        var unposted = await svc.GetJournalByIdAsync(id, Tenant);
-        Assert.Equal("Draft", unposted!.Status);
-        Assert.False(unposted.IsLocked);
-        Assert.Null(unposted.PostedAt);
+        var ex = await Assert.ThrowsAsync<ERP.Shared.Exceptions.ValidationException>(() => svc.UnpostJournalAsync(id, Tenant, Approver));
+        Assert.Contains("Reverse it instead", ex.Message);
+        var still = await svc.GetJournalByIdAsync(id, Tenant);
+        Assert.Equal("Posted", still!.Status);
+        Assert.True(still.IsLocked);
     }
 
     [Fact]
