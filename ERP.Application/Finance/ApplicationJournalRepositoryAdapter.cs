@@ -169,22 +169,8 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
             throw new ERP.Shared.Exceptions.ValidationException(
                 "Journal exceeds active budget for one or more accounts (finance.enforceBudget).");
 
-        // When the tenant has Active fiscal years, journal date must fall in one.
-        var hasActiveFy = await _db.FiscalYears.AnyAsync(f =>
-            f.TenantId == tenantId && f.Status == "Active");
-        if (hasActiveFy)
-        {
-            var d = journal.JournalDate.Date;
-            var fy = await _db.FiscalYears
-                .Where(f => f.TenantId == tenantId
-                    && f.Status == "Active"
-                    && f.StartDate <= d
-                    && f.EndDate >= d)
-                .OrderByDescending(f => f.StartDate)
-                .FirstOrDefaultAsync();
-            if (fy == null) return false;
-            journal.FinancialYearId = fy.FiscalYearId;
-        }
+        // Every posting must fall inside an open fiscal year (FIN-007).
+        journal.FinancialYearId = await RequireFiscalYearAsync(tenantId, journal.JournalDate);
 
         journal.Status = "Posted";
         journal.PostedAt = DateTime.UtcNow;
@@ -215,6 +201,22 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
         return true;
     }
 
+    /// <summary>The open fiscal year covering the date; posting outside one is refused.</summary>
+    private async Task<Guid> RequireFiscalYearAsync(Guid tenantId, DateTime date)
+    {
+        var d = date.Date;
+        var fy = await _db.FiscalYears
+            .Where(f => f.TenantId == tenantId && f.StartDate <= d && f.EndDate >= d)
+            .OrderByDescending(f => f.StartDate)
+            .Select(f => new { f.FiscalYearId, f.Name, f.Status })
+            .FirstOrDefaultAsync();
+        if (fy == null)
+            throw ValidationException.ForField("date", $"No fiscal year covers {d:dd MMM yyyy}. Add one under Setup → Fiscal years, then post.");
+        if (!string.Equals(fy.Status, "Active", StringComparison.OrdinalIgnoreCase))
+            throw ValidationException.ForField("date", $"Fiscal year {fy.Name} is {fy.Status.ToLowerInvariant()}; nothing can be posted into it.");
+        return fy.FiscalYearId;
+    }
+
     public async Task<bool> ReverseJournalAsync(Guid journalId, Guid tenantId, Guid reversedBy, string? reversalReason = null, DateTime? reversalDate = null)
     {
         var original = await GetByIdAsync(journalId, tenantId);
@@ -224,6 +226,7 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
         if (revDate < original.JournalDate.Date)
             throw new ValidationException("A reversal cannot be dated before the journal it reverses.");
         await PeriodGuard.EnsureOpenAsync(_db, tenantId, revDate, CanBackdate);
+        var revYear = await RequireFiscalYearAsync(tenantId, revDate);
 
         var entries = (await GetEntriesByJournalIdAsync(original.JournalId, tenantId)).ToList();
         if (entries.Count == 0) return false;
@@ -237,6 +240,7 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
             JournalType = original.JournalType,
             ReferenceNo = $"REV-{original.JournalNumber}",
             JournalDate = revDate,
+            FinancialYearId = revYear,
             Description = string.IsNullOrWhiteSpace(reversalReason)
                 ? $"Reversal of {original.JournalNumber}"
                 : $"Reversal of {original.JournalNumber}: {reversalReason}",

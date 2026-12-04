@@ -23,10 +23,10 @@ public class SettingsToggleTests
     private static readonly Guid Item = Guid.NewGuid();
     private static readonly Guid Warehouse = Guid.NewGuid();
 
-    private static ERPDbContext Db() => new(
+    private static ERPDbContext Db() => TestFiscalYears.Open(new(
         new DbContextOptionsBuilder<ERPDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options);
+            .Options), Tenant);
 
     [Fact]
     public void Catalog_Defaults_AreSmbSafe()

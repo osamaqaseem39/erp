@@ -14,8 +14,8 @@ public class ManualJournalTests
     private static readonly Guid User = Guid.NewGuid();
     private static readonly DateTime Day = new(2026, 3, 10);
 
-    private static ERPDbContext Db() => new(new DbContextOptionsBuilder<ERPDbContext>()
-        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+    private static ERPDbContext Db() => TestFiscalYears.Open(new(new DbContextOptionsBuilder<ERPDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options), Tenant);
 
     private static (ManualJournalService Vouchers, AccountingService Accounting) Svc(ERPDbContext db)
     {

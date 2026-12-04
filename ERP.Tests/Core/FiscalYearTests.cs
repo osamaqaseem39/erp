@@ -95,21 +95,22 @@ public class FiscalYearTests
 
         var acct = Acct(db);
         var outside = await CreateBalancedJournalAsync(acct, new DateTime(2024, 6, 1));
-        Assert.Equal(Guid.Empty, await acct.PostJournalAsync(outside, Tenant, User));
+        await Assert.ThrowsAsync<ERP.Shared.Exceptions.ValidationException>(() => acct.PostJournalAsync(outside, Tenant, User));
 
         var inside = await CreateBalancedJournalAsync(acct, new DateTime(2025, 6, 1));
         Assert.Equal(inside, await acct.PostJournalAsync(inside, Tenant, User));
     }
 
     [Fact]
-    public async Task PostJournal_AllowedWhenNoFiscalYearsConfigured()
+    public async Task PostJournal_RefusedWhenNoFiscalYearCoversTheDate()
     {
+        // FIN-007: a fiscal year is mandatory, even for a brand-new company.
         await using var db = Db();
         var acct = Acct(db);
         var journalId = await CreateBalancedJournalAsync(acct, DateTime.UtcNow.Date);
-        Assert.Equal(journalId, await acct.PostJournalAsync(journalId, Tenant, User));
-        var posted = await acct.GetJournalByIdAsync(journalId, Tenant);
-        Assert.Null(posted!.FinancialYearId);
+        var ex = await Assert.ThrowsAsync<ERP.Shared.Exceptions.ValidationException>(() => acct.PostJournalAsync(journalId, Tenant, User));
+        Assert.Contains("No fiscal year", ex.Message);
+        Assert.Equal("Draft", (await acct.GetJournalByIdAsync(journalId, Tenant))!.Status);
     }
 
     [Fact]

@@ -22,8 +22,8 @@ public class PurchaseDebitNoteApGlueTests
     private static readonly Guid Item = Guid.NewGuid();
     private static readonly Guid Warehouse = Guid.NewGuid();
 
-    private static ERPDbContext Db() => new(new DbContextOptionsBuilder<ERPDbContext>()
-        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+    private static ERPDbContext Db() => TestFiscalYears.Open(new(new DbContextOptionsBuilder<ERPDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options), Tenant);
 
     private static (PurchaseInvoiceService Pi, PurchaseDebitNoteService Debit, BillService Bills, AccountingService Accounting) Services(
         ERPDbContext db, bool withGl = false, bool withStock = false)

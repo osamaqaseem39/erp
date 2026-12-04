@@ -68,8 +68,8 @@ public class AssetDepreciationTests
     public void Normalize_Accepts_Common_Names(string? input, string expected) =>
         Assert.Equal(expected, DepreciationCalculator.Normalize(input));
 
-    private static ERPDbContext Db() => new(new DbContextOptionsBuilder<ERPDbContext>()
-        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+    private static ERPDbContext Db() => TestFiscalYears.Open(new(new DbContextOptionsBuilder<ERPDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options), Tenant);
 
     private static FixedAssetService Svc(ERPDbContext db) =>
         new(db, new AccountingService(new ApplicationJournalRepositoryAdapter(db), new ApplicationChartOfAccountRepositoryAdapter(db), db));

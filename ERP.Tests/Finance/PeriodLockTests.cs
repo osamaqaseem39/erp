@@ -15,8 +15,8 @@ public class PeriodLockTests
     private static readonly Guid User = Guid.NewGuid();
     private static readonly DateTime March = new(2026, 3, 15);
 
-    private static ERPDbContext Db() => new(new DbContextOptionsBuilder<ERPDbContext>()
-        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+    private static ERPDbContext Db() => TestFiscalYears.Open(new(new DbContextOptionsBuilder<ERPDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options), Tenant);
 
     private sealed class Caller(bool backdate) : IAuditContext
     {

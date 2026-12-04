@@ -18,8 +18,8 @@ public class ReversalLedgerTests
 
     private static async Task<(ERPDbContext Db, AccountingService Acc, Guid Cash, Guid Rent)> SeedAsync()
     {
-        var db = new ERPDbContext(new DbContextOptionsBuilder<ERPDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var db = TestFiscalYears.Open(new ERPDbContext(new DbContextOptionsBuilder<ERPDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options), Tenant);
         var cash = Guid.NewGuid();
         var rent = Guid.NewGuid();
         db.ChartOfAccounts.AddRange(

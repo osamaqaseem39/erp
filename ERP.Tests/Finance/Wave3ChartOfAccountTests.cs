@@ -10,8 +10,8 @@ public class Wave3ChartOfAccountTests
     private static readonly Guid Tenant = Guid.NewGuid();
     private static readonly Guid User = Guid.NewGuid();
 
-    private static ERPDbContext Db() => new(new DbContextOptionsBuilder<ERPDbContext>()
-        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+    private static ERPDbContext Db() => TestFiscalYears.Open(new(new DbContextOptionsBuilder<ERPDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options), Tenant);
 
     private static AccountingService Svc(ERPDbContext db) =>
         new(new ApplicationJournalRepositoryAdapter(db), new ApplicationChartOfAccountRepositoryAdapter(db));

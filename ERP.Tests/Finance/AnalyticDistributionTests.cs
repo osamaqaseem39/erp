@@ -20,8 +20,8 @@ public class AnalyticDistributionTests
 
     private static async Task<Setup> SeedAsync()
     {
-        var db = new ERPDbContext(new DbContextOptionsBuilder<ERPDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var db = TestFiscalYears.Open(new ERPDbContext(new DbContextOptionsBuilder<ERPDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options), Tenant);
         ChartOfAccount A(string code, string name, string type)
         {
             var id = Guid.NewGuid();

@@ -16,8 +16,8 @@ public class GraphQLFinanceJournalWorkflowTests
     private static readonly Guid Cash = Guid.NewGuid();
     private static readonly Guid Expense = Guid.NewGuid();
 
-    private static ERPDbContext Db() => new(new DbContextOptionsBuilder<ERPDbContext>()
-        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+    private static ERPDbContext Db() => TestFiscalYears.Open(new(new DbContextOptionsBuilder<ERPDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options), Tenant);
 
     private static FinanceMutations Mutations(ERPDbContext db)
     {
