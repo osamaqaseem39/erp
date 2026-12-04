@@ -3,6 +3,7 @@ using ERP.Domain.Core;
 using ERP.Infrastructure.Repositories.Core;
 using ERP.Shared.DTOs;
 using ERP.Shared.DTOs.Core;
+using ERP.Shared.Exceptions;
 
 namespace ERP.Application.Core;
 
@@ -52,17 +53,21 @@ public class TenantService : ITenantService
 
     public async Task<Guid> CreateAsync(CreateTenantDto dto)
     {
+        var domain = (dto.Domain ?? string.Empty).Trim().ToLowerInvariant();
+        if (await _repository.GetByDomainAsync(domain) != null)
+            throw new ValidationException($"A tenant with domain {domain} already exists.");
+
         var tenant = new Tenant
         {
             Id = Guid.NewGuid(),
-            TenantName = dto.Name,
-            Domain = dto.Domain ?? string.Empty,
+            TenantName = (dto.Name is { Length: > 0 } ? dto.Name : dto.TenantName ?? string.Empty).Trim(),
+            Domain = (dto.Domain ?? string.Empty).Trim().ToLowerInvariant(),
             Industry = dto.Industry ?? string.Empty,
             Country = dto.Country ?? string.Empty,
             Status = dto.Status,
             // DB identity is assigned by the host — never taken from the client request.
-            DatabaseName = $"ERP_{dto.Domain}",
-            ConnectionString = $"Server=localhost;Database=ERP_{dto.Domain};Trusted_Connection=true;TrustServerCertificate=true;",
+            DatabaseName = $"ERP_{DbSafe(dto.Domain)}",
+            ConnectionString = $"Server=localhost;Database=ERP_{DbSafe(dto.Domain)};Trusted_Connection=true;TrustServerCertificate=true;",
             IsActive = dto.IsActive,
             CreatedAt = DateTime.UtcNow,
             CreatedBy = dto.CreatedBy
@@ -76,16 +81,22 @@ public class TenantService : ITenantService
         var tenant = await _repository.GetByIdAsync(dto.Id);
         if (tenant == null) return false;
 
-        tenant.TenantName = dto.Name;
-        tenant.Domain = dto.Domain ?? string.Empty;
-        tenant.Industry = dto.Industry ?? string.Empty;
-        tenant.Country = dto.Country ?? string.Empty;
-        tenant.Status = dto.Status;
+        // Partial update: a field left out keeps its stored value.
+        var name = dto.Name ?? dto.TenantName;
+        if (!string.IsNullOrWhiteSpace(name)) tenant.TenantName = name.Trim();
+        if (!string.IsNullOrWhiteSpace(dto.Domain)) tenant.Domain = dto.Domain.Trim().ToLowerInvariant();
+        if (dto.Industry != null) tenant.Industry = dto.Industry;
+        if (dto.Country != null) tenant.Country = dto.Country;
+        if (!string.IsNullOrWhiteSpace(dto.Status)) tenant.Status = dto.Status;
+        if (dto.IsActive.HasValue) tenant.IsActive = dto.IsActive.Value;
         tenant.UpdatedAt = DateTime.UtcNow;
         tenant.UpdatedBy = dto.UpdatedBy;
 
         return await _repository.UpdateAsync(tenant);
     }
+
+    private static string DbSafe(string? domain) =>
+        new string((domain ?? string.Empty).Trim().Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
 
     public async Task<bool> DeleteAsync(Guid id)
     {
