@@ -10,10 +10,12 @@ namespace ERP.Application.Core;
 public class TenantService : ITenantService
 {
     private readonly ITenantRepository _repository;
+    private readonly ITenantProvisioningService? _provisioning;
 
-    public TenantService(ITenantRepository repository)
+    public TenantService(ITenantRepository repository, ITenantProvisioningService? provisioning = null)
     {
         _repository = repository;
+        _provisioning = provisioning;
     }
 
     public async Task<TenantDto?> GetByIdAsync(Guid id)
@@ -25,7 +27,8 @@ public class TenantService : ITenantService
     public async Task<IEnumerable<TenantDto>> GetAllAsync()
     {
         var tenants = await _repository.GetAllAsync();
-        return tenants.Select(MapToDto);
+        var setUp = _provisioning != null ? await _provisioning.SetUpTenantIdsAsync() : new HashSet<Guid>();
+        return tenants.Select(t => { var d = MapToDto(t); d.IsSetUp = setUp.Contains(t.Id); return d; });
     }
 
     public async Task<IEnumerable<TenantDto>> GetActiveAsync()
@@ -73,7 +76,12 @@ public class TenantService : ITenantService
             CreatedBy = dto.CreatedBy
         };
 
-        return await _repository.CreateAsync(tenant);
+        var id = await _repository.CreateAsync(tenant);
+        // New tenants are set up straight away (company + roles, and a first admin if given),
+        // so people can sign in. Setup can be re-run from the tenant's "Set up" action.
+        if (_provisioning != null)
+            await _provisioning.SetUpAsync(id, dto.Setup ?? new TenantSetupDto(), dto.CreatedBy);
+        return id;
     }
 
     public async Task<bool> UpdateAsync(UpdateTenantDto dto)

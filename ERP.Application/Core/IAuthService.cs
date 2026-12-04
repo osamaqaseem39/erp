@@ -5,6 +5,8 @@ namespace ERP.Application.Core;
 public interface IAuthService
 {
     Task<AuthResponseDto?> LoginAsync(LoginDto loginDto);
+    /// <summary>Platform admin only: a session in another tenant, as the admin's own login there.</summary>
+    Task<AuthResponseDto> OpenTenantAsync(Guid actorUserId, Guid actorTenantId, Guid targetTenantId);
     Task<AuthResponseDto?> RefreshTokenAsync(RefreshTokenDto refreshTokenDto);
     Task<bool> LogoutAsync(Guid userId);
     Task<bool> LogoutByRefreshTokenAsync(string refreshToken);

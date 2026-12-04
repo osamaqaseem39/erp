@@ -78,6 +78,7 @@ public static class ModuleServiceCollectionExtensions
         services.AddScoped<ICompanyRepository, CompanyRepository>();
         services.AddScoped<ERP.Infrastructure.Repositories.Core.IPermissionRepository, PermissionRepository>();
         services.AddScoped<ITenantService, TenantService>();
+        services.AddScoped<ITenantProvisioningService, TenantProvisioningService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<ERP.Application.Core.Settings.ISecurityPolicyProvider, ERP.Application.Core.Settings.SecurityPolicyProvider>();
         services.AddScoped<ERP.Application.Core.Auth.ISessionStore, ERP.Application.Core.Auth.SessionStore>();

@@ -5,6 +5,9 @@ using ERP.Api.Validators;
 using ERP.Shared.DTOs.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
+using ERP.Application.Core;
+using ERP.Api.Security;
 
 namespace ERP.Api.Controllers;
 
@@ -19,13 +22,19 @@ public class TenantController : ERP.Api.Abstractions.ControllerBase
     private readonly ITenantApiService _tenantService;
     private readonly CreateTenantValidator _createValidator;
     private readonly UpdateTenantValidator _updateValidator;
+    private readonly ITenantProvisioningService _provisioning;
+    private readonly IAuthService _auth;
 
     public TenantController(
         ITenantApiService tenantService,
         CreateTenantValidator createValidator,
         UpdateTenantValidator updateValidator,
+        ITenantProvisioningService provisioning,
+        IAuthService auth,
         ILogger<TenantController> logger) : base(logger)
     {
+        _provisioning = provisioning;
+        _auth = auth;
         _tenantService = tenantService;
         _createValidator = createValidator;
         _updateValidator = updateValidator;
@@ -73,6 +82,28 @@ public class TenantController : ERP.Api.Abstractions.ControllerBase
 
         return await HandleAsync(() => _tenantService.CreateAsync(dto));
     }
+
+    /// <summary>
+    /// Makes the tenant usable: company, permissions, built-in roles and (optionally) a first Administrator.
+    /// Safe to run again on a tenant that is already set up.
+    /// </summary>
+    [HttpPost("{id:guid}/setup")]
+    [ProducesResponseType(typeof(TenantSetupResultDto), OpenApiResponseTypes.Ok)]
+    [ProducesBadRequest]
+    [ProducesNotFound]
+    public async Task<IActionResult> SetUp(Guid id, [FromBody] TenantSetupDto? dto) =>
+        await HandleAsync(() => _provisioning.SetUpAsync(id, dto ?? new TenantSetupDto(), User.FindFirstValue(ClaimTypes.NameIdentifier)));
+
+    /// <summary>
+    /// Opens the tenant: returns a session in it as the platform admin's own login there
+    /// (created on first use with the Administrator role). The caller keeps its original session to switch back.
+    /// </summary>
+    [HttpPost("{id:guid}/open")]
+    [ProducesResponseType(typeof(AuthResponseDto), OpenApiResponseTypes.Ok)]
+    [ProducesBadRequest]
+    [ProducesNotFound]
+    public async Task<IActionResult> Open(Guid id) =>
+        await HandleAsync(() => _auth.OpenTenantAsync(User.RequireUserId(), HttpContext.RequireTenantId(), id));
 
     [HttpPut("{id}")]
     [ProducesResponseType(typeof(TenantDto), OpenApiResponseTypes.Ok)]

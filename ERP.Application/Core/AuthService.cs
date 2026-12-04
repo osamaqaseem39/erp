@@ -165,6 +165,56 @@ public class AuthService : IAuthService
         };
     }
 
+    public async Task<AuthResponseDto> OpenTenantAsync(Guid actorUserId, Guid actorTenantId, Guid targetTenantId)
+    {
+        var actor = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == actorUserId && u.TenantId == actorTenantId)
+            ?? throw new UnauthorizedException("Your account is not available. Please sign in again.");
+        var actorRoles = await GetUserRoleNamesAsync(actor.Id);
+        if (!actorRoles.Any(r => SuperAdminRoles.Contains(r)))
+            throw new ForbiddenException("Only a platform admin can open another tenant.");
+        if (targetTenantId == actorTenantId)
+            throw new ValidationException("You are already in this tenant.");
+
+        var tenant = await _db.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == targetTenantId)
+            ?? throw new NotFoundException("Tenant not found.");
+        if (!tenant.IsActive || !string.Equals(tenant.Status, "Active", StringComparison.OrdinalIgnoreCase))
+            throw new ValidationException($"{tenant.TenantName} is not active.");
+        var company = await _db.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.TenantId == targetTenantId)
+            ?? throw new ValidationException($"{tenant.TenantName} isn't set up yet. Use \"Set up\" on the tenant first.");
+        var adminRole = await _db.Roles.AsNoTracking()
+            .FirstOrDefaultAsync(r => r.TenantId == targetTenantId && r.RoleName == RbacSeeder.Administrator)
+            ?? throw new ValidationException($"{tenant.TenantName} has no Administrator role. Use \"Set up\" on the tenant first.");
+
+        // Work in the tenant as your own login there (same email), so the audit trail names you.
+        var email = (actor.PrimaryEmail ?? actor.Email).Trim().ToLowerInvariant();
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.TenantId == targetTenantId && (u.PrimaryEmail == email || u.Email == email));
+        if (user == null)
+        {
+            // Random password nobody knows: this login can only be entered through "Open tenant".
+            user = TenantProvisioningService.NewUser(targetTenantId, company.Id, email, actor.FirstName, actor.LastName,
+                Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)), actor.Id.ToString());
+            user.Notes = "Platform support login, opened from the platform admin's account.";
+            _db.Users.Add(user);
+            _db.UserRoles.Add(new UserRole
+            {
+                Id = Guid.NewGuid(), TenantId = targetTenantId, UserId = user.Id, RoleId = adminRole.Id,
+                AssignedAt = DateTime.UtcNow, IsActive = true, CreatedAt = DateTime.UtcNow, CreatedBy = actor.Id.ToString(),
+            });
+            await _db.SaveChangesAsync();
+        }
+        else if (!user.IsActive || (user.IsLocked && user.LockedUntil > DateTime.UtcNow))
+        {
+            throw new ValidationException($"Your login in {tenant.TenantName} is disabled or locked.");
+        }
+
+        var policy = await _policies.GetAsync(targetTenantId);
+        user.LastLoginDate = DateTime.UtcNow;
+        var issued = await _sessions.StartAsync(user, policy);
+        await LogSecurityAsync("Information", $"Platform admin opened tenant {tenant.TenantName}", actorTenantId, actor.Id, email);
+        await LogSecurityAsync("Information", "Signed in from the platform admin account (Open tenant)", targetTenantId, user.Id, email);
+        return await ResponseAsync(user, issued.Token, issued.Row.SessionId, policy);
+    }
+
     private async Task<AuthResponseDto> ResponseAsync(User user, string refreshToken, Guid sessionId, SecurityPolicy policy)
     {
         var roles = await GetUserRoleNamesAsync(user.Id);
