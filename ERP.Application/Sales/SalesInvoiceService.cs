@@ -63,6 +63,7 @@ public class SalesInvoiceService : ISalesInvoiceService
 
     public async Task<Guid> CreateAsync(CreateSalesInvoiceDto dto, Guid tenantId, Guid userId)
     {
+        await DefaultTermsAsync(dto, tenantId);
         var entity = MapToEntity(dto, tenantId, userId);
         ApplyLineTotals(entity, dto.Lines);
         entity.BalanceAmount = entity.TotalAmount - entity.PaidAmount;
@@ -348,6 +349,19 @@ public class SalesInvoiceService : ISalesInvoiceService
         Tax2Rate = line.Tax2Rate,
         LineNumber = line.LineNumber
     };
+
+    /// <summary>
+    /// SAL-002: credit days default to the customer's, and a blank due date is the invoice date plus credit days.
+    /// </summary>
+    private async Task DefaultTermsAsync(CreateSalesInvoiceDto dto, Guid tenantId)
+    {
+        if (dto.InvoiceDate == default) dto.InvoiceDate = DateTime.UtcNow.Date;
+        if (_db != null && dto.CreditDays <= 0 && dto.CustomerId != Guid.Empty)
+            dto.CreditDays = await _db.Customers.AsNoTracking()
+                .Where(c => c.TenantId == tenantId && c.Id == dto.CustomerId)
+                .Select(c => c.CreditDays).FirstOrDefaultAsync();
+        if (dto.DueDate == default) dto.DueDate = dto.InvoiceDate.Date.AddDays(Math.Max(0, dto.CreditDays));
+    }
 
     private async Task EnrichCustomerNamesAsync(IEnumerable<SalesInvoiceDto> dtos, Guid tenantId)
     {

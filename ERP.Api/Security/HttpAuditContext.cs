@@ -26,6 +26,9 @@ public sealed class HttpAuditContext : IAuditContext
 
     public bool IsSuperAdmin => Http?.User.IsSuperAdmin() == true;
 
+    public Guid? CompanyId =>
+        Guid.TryParse(Http?.User.FindFirstValue("CompanyId"), out var id) && id != Guid.Empty ? id : null;
+
     /// <summary>Admins and SuperAdmins may post into a closed period.</summary>
     public bool CanBackdate => IsSuperAdmin || Http?.User.IsInRole("Admin") == true;
 }

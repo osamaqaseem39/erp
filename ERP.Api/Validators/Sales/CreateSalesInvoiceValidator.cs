@@ -17,9 +17,10 @@ public class CreateSalesInvoiceValidator : BaseValidator<CreateSalesInvoiceDto>
         RuleFor(x => x.InvoiceDate)
             .NotEmpty().WithMessage("Invoice date is required");
 
+        // A blank due date is filled from the customer's credit days (SAL-002).
         RuleFor(x => x.DueDate)
-            .NotEmpty().WithMessage("Due date is required")
-            .GreaterThanOrEqualTo(x => x.InvoiceDate).WithMessage("Due date must be greater than or equal to invoice date");
+            .GreaterThanOrEqualTo(x => x.InvoiceDate).WithMessage("Due date must be greater than or equal to invoice date")
+            .When(x => x.DueDate != default);
 
         RuleFor(x => x.SubTotal)
             .GreaterThanOrEqualTo(0).WithMessage("Sub total must be greater than or equal to 0");

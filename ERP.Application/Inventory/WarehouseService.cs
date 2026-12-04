@@ -39,7 +39,11 @@ public class WarehouseService : IWarehouseService
     {
         // Tenant may be stamped by WarehouseRepositoryAdapter from ITenantProvider when dto.TenantId is empty.
         var entity = MapToEntity(dto);
+        var others = (await _repository.GetAllAsync()).ToList();
+        // The first warehouse is the default; after that, only when asked for.
+        entity.IsDefault = dto.IsDefault || others.Count == 0;
         var created = await _repository.AddAsync(entity);
+        if (created.IsDefault) await ClearOtherDefaultsAsync(others, created.Id);
         return created.Id == Guid.Empty || created.TenantId == Guid.Empty ? Guid.Empty : created.Id;
     }
 
@@ -48,8 +52,20 @@ public class WarehouseService : IWarehouseService
         var entity = await _repository.GetByIdAsync(dto.Id);
         if (entity == null) return false;
         MapToEntity(dto, entity);
+        if (dto.IsDefault.HasValue) entity.IsDefault = dto.IsDefault.Value;
         await _repository.UpdateAsync(entity);
+        if (entity.IsDefault) await ClearOtherDefaultsAsync((await _repository.GetAllAsync()).ToList(), entity.Id);
         return true;
+    }
+
+    /// <summary>Only one default warehouse per company.</summary>
+    private async Task ClearOtherDefaultsAsync(List<Warehouse> warehouses, Guid keep)
+    {
+        foreach (var w in warehouses.Where(w => w.IsDefault && w.Id != keep))
+        {
+            w.IsDefault = false;
+            await _repository.UpdateAsync(w);
+        }
     }
 
     public async Task<bool> DeleteAsync(Guid id)
@@ -98,6 +114,7 @@ public class WarehouseService : IWarehouseService
         Email = entity.Email,
         ManagerId = entity.ManagerId,
         ContactPerson = entity.ContactPerson,
+        IsDefault = entity.IsDefault,
         IsActive = entity.IsActive,
         CreatedAt = entity.CreatedAt,
         UpdatedAt = entity.UpdatedAt,

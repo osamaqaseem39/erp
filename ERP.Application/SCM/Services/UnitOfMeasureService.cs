@@ -56,6 +56,7 @@ public class UnitOfMeasureService : IUnitOfMeasureService
         existing.UnitCode = dto.Code;
         existing.UnitName = dto.Name;
         existing.Description = dto.Description;
+        existing.Symbol = string.IsNullOrWhiteSpace(dto.Symbol) ? null : dto.Symbol.Trim();
         existing.ConversionFactor = dto.ConversionFactor;
         existing.BaseUnitId = dto.BaseUnitId;
         existing.IsActive = dto.IsActive;

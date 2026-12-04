@@ -58,6 +58,9 @@ builder.Services.AddControllers(options =>
         options.Filters.Add<ERP.Api.Security.Permissions.PermissionAuthorizationFilter>();
         // CreatedBy/UpdatedBy always come from the token, never the request body.
         options.Filters.Add<ERP.Api.Security.StampActorFilter>();
+        // FRM-001: non-nullable strings are not implicitly [Required]. Our validators and services decide what is
+        // required (with readable messages), instead of raw "The CustomerCode field is required." on empty strings.
+        options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
     })
     .ConfigureApiBehaviorOptions(options =>
     {

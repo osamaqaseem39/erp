@@ -133,6 +133,25 @@ public class DualTaxTests
     }
 
     [Fact]
+    public async Task SalesInvoice_DueDate_Defaults_From_Customer_Credit_Days()
+    {
+        // SAL-002: a blank due date is invoice date + the customer's credit days.
+        await using var db = Db();
+        var customer = Guid.NewGuid();
+        db.Customers.Add(new ERP.Domain.CRM.Customer { Id = customer, TenantId = Tenant, CustomerCode = "C-30", CustomerName = "Thirty", CompanyName = "Thirty", CreditDays = 30 });
+        await db.SaveChangesAsync();
+        var svc = new SalesInvoiceService(new SalesInvoiceRepository(db), new SalesInvoiceLineRepository(db),
+            new InvoiceService(new ApplicationInvoiceRepositoryAdapter(db)), new TestCoreSettings(), db);
+
+        var id = await svc.CreateAsync(new CreateSalesInvoiceDto { InvoiceNumber = "SI-30", CustomerId = customer, InvoiceDate = new DateTime(2026, 12, 5) }, Tenant, Guid.NewGuid());
+
+        var saved = await svc.GetByIdAsync(id, Tenant);
+        Assert.Equal(new DateTime(2027, 1, 4), saved!.DueDate);
+        Assert.Equal(30, saved.CreditDays);
+        Assert.Equal("Draft", saved.Status);
+    }
+
+    [Fact]
     public async Task SalesInvoice_Persists_Dual_Tax()
     {
         await using var db = Db();

@@ -8,6 +8,8 @@ public class Warehouse : BaseEntity
     public Guid CompanyId { get; set; }
     public string WarehouseCode { get; set; } = string.Empty;
     public string WarehouseName { get; set; } = string.Empty;
+    /// <summary>The company's default warehouse (at most one per tenant), INV-002.</summary>
+    public bool IsDefault { get; set; }
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
     public string AddressLine1 { get; set; } = string.Empty;
