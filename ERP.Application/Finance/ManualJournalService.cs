@@ -54,6 +54,8 @@ public class ManualJournalService : IManualJournalService
         }
         var lines = await ValidateAsync(dto, tenantId);
         await PeriodGuard.EnsureOpenAsync(_db, tenantId, dto.Date, _caller?.CanBackdate == true);
+        var currency = await _db.Companies.AsNoTracking().Where(c => c.TenantId == tenantId)
+            .Select(c => c.Currency).FirstOrDefaultAsync();
 
         var id = Guid.NewGuid();
         var journal = new Journal
@@ -65,7 +67,7 @@ public class ManualJournalService : IManualJournalService
             JournalDate = dto.Date.Date,
             Description = dto.Narration!.Trim(),
             ReferenceNo = string.IsNullOrWhiteSpace(dto.ReferenceNo) ? null : dto.ReferenceNo.Trim(),
-            CurrencyCode = "USD",
+            CurrencyCode = string.IsNullOrWhiteSpace(currency) ? "USD" : currency,
             ExchangeRate = 1m,
             Status = "Draft",
             JournalNumber = $"JV-{DateTime.UtcNow:yyMM}-{id.ToString("N")[..6]}".ToUpperInvariant(),
@@ -90,7 +92,6 @@ public class ManualJournalService : IManualJournalService
         await PeriodGuard.EnsureOpenAsync(_db, tenantId, journal.JournalDate, canBackdate);
         await PeriodGuard.EnsureOpenAsync(_db, tenantId, dto.Date, canBackdate);
 
-        var wasPosted = string.Equals(journal.Status, "Posted", StringComparison.OrdinalIgnoreCase);
         journal.JournalDate = dto.Date.Date;
         journal.Description = dto.Narration!.Trim();
         journal.ReferenceNo = string.IsNullOrWhiteSpace(dto.ReferenceNo) ? null : dto.ReferenceNo.Trim();
@@ -100,17 +101,8 @@ public class ManualJournalService : IManualJournalService
         AddLines(journal, lines, userId);
         await _db.SaveChangesAsync();
 
-        // A posted voucher stays posted after an edit, so the posting checks run again.
-        if (wasPosted || dto.Post)
-        {
-            if (wasPosted)
-            {
-                journal.Status = "Draft";
-                journal.IsLocked = false;
-                await _db.SaveChangesAsync();
-            }
+        if (dto.Post)
             await PostAsync(journal.JournalId, tenantId, userId);
-        }
         return (await GetAsync(journal.JournalId, tenantId))!;
     }
 
@@ -179,7 +171,7 @@ public class ManualJournalService : IManualJournalService
             SourceId = j.EntityReferenceId,
             IsManual = manual,
             ClosedPeriod = closed,
-            CanEdit = manual && closed == null && !status.Equals("Reversed", StringComparison.OrdinalIgnoreCase),
+            CanEdit = manual && closed == null && status.Equals("Draft", StringComparison.OrdinalIgnoreCase),
             CanReverse = status.Equals("Posted", StringComparison.OrdinalIgnoreCase),
             ReversesJournalId = j.ReversedFromJournalId,
             ReversesJournalNumber = reverses,
@@ -208,6 +200,9 @@ public class ManualJournalService : IManualJournalService
             throw new ValidationException("Only manual journals can be edited or deleted. Reverse a document's journal instead.");
         if (string.Equals(journal.Status, "Reversed", StringComparison.OrdinalIgnoreCase))
             throw new ValidationException("A reversed journal can't be changed.");
+        // Posted entries are final: correct them with a reversal (and a new journal), never in place.
+        if (!string.Equals(journal.Status, "Draft", StringComparison.OrdinalIgnoreCase))
+            throw new ValidationException($"A {journal.Status.ToLowerInvariant()} journal can't be changed or deleted. Reverse it instead.");
         return journal;
     }
 

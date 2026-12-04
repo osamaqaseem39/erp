@@ -54,23 +54,28 @@ public class ManualJournalTests
     }
 
     [Fact]
-    public async Task Create_And_Post_In_One_Step_Then_Edit_Keeps_Number()
+    public async Task Create_And_Post_In_One_Step_Then_Posted_Is_Final()
     {
         await using var db = Db();
         var (v, _) = Svc(db);
         var a = Acc(db, "6100"); var b = Acc(db, "2104"); var c = Acc(db, "2105");
 
+        // FIN-003: a posted journal is corrected by reversal, never edited or deleted in place.
         var created = await v.CreateAsync(V(a, b, post: true), Tenant, User);
         Assert.Equal("Posted", created.Status);
-        Assert.True(created.CanEdit);
+        Assert.False(created.CanEdit);
         Assert.Equal(100, created.TotalDebit);
+        await Assert.ThrowsAsync<ValidationException>(() => v.UpdateAsync(created.JournalId, V(a, c, 250, 250), Tenant, User));
+        await Assert.ThrowsAsync<ValidationException>(() => v.DeleteAsync(created.JournalId, Tenant));
+        Assert.Equal(100, (await v.GetAsync(created.JournalId, Tenant))!.TotalDebit);
 
-        var edited = await v.UpdateAsync(created.JournalId, V(a, c, 250, 250), Tenant, User);
-        Assert.Equal(created.JournalNumber, edited.JournalNumber);
+        // A draft can still be edited (number kept) and then posted.
+        var draft = await v.CreateAsync(V(a, b), Tenant, User);
+        Assert.True(draft.CanEdit);
+        var edited = await v.UpdateAsync(draft.JournalId, V(a, c, 250, 250, post: true), Tenant, User);
+        Assert.Equal(draft.JournalNumber, edited.JournalNumber);
         Assert.Equal("Posted", edited.Status);
         Assert.Equal(250, edited.TotalCredit);
-        Assert.Equal(c, edited.Lines[1].AccountId);
-        Assert.Equal(2, await db.JournalEntries.CountAsync());
     }
 
     [Fact]
@@ -91,7 +96,7 @@ public class ManualJournalTests
         await using var db = Db();
         var (v, _) = Svc(db);
         var a = Acc(db, "6100"); var b = Acc(db, "2104");
-        var j = await v.CreateAsync(V(a, b, post: true), Tenant, User);
+        var j = await v.CreateAsync(V(a, b), Tenant, User);
         await new AccountingPeriodService(db).LockMonthAsync(new PeriodLockDto { Year = 2026, Month = 3, Reason = "closed" }, Tenant, User);
 
         Assert.False((await v.GetAsync(j.JournalId, Tenant))!.CanEdit);

@@ -24,6 +24,9 @@ public class CompanyProfileService : ICompanyProfileService
         .Select(c => c!)
         .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>True for a real ISO 4217 code such as USD or PKR.</summary>
+    public static bool IsIsoCurrency(string? code) => !string.IsNullOrWhiteSpace(code) && IsoCurrencies.Contains(code.Trim());
+
     private readonly ICompanyRepository _companies;
     private readonly ICoreSettingsService _settings;
 
