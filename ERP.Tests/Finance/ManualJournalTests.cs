@@ -63,17 +63,20 @@ public class ManualJournalTests
         // FIN-003: a posted journal is corrected by reversal, never edited or deleted in place.
         var created = await v.CreateAsync(V(a, b, post: true), Tenant, User);
         Assert.Equal("Posted", created.Status);
+        Assert.Equal("JV-0099-00001", created.JournalNumber);
         Assert.False(created.CanEdit);
         Assert.Equal(100, created.TotalDebit);
         await Assert.ThrowsAsync<ValidationException>(() => v.UpdateAsync(created.JournalId, V(a, c, 250, 250), Tenant, User));
         await Assert.ThrowsAsync<ValidationException>(() => v.DeleteAsync(created.JournalId, Tenant));
         Assert.Equal(100, (await v.GetAsync(created.JournalId, Tenant))!.TotalDebit);
 
-        // A draft can still be edited (number kept) and then posted.
+        // A draft can still be edited and then posted; it carries a DRAFT- number until it gets
+        // the next running journal number on posting (FIN-009).
         var draft = await v.CreateAsync(V(a, b), Tenant, User);
         Assert.True(draft.CanEdit);
+        Assert.StartsWith("DRAFT-", draft.JournalNumber);
         var edited = await v.UpdateAsync(draft.JournalId, V(a, c, 250, 250, post: true), Tenant, User);
-        Assert.Equal(draft.JournalNumber, edited.JournalNumber);
+        Assert.Equal("JV-0099-00002", edited.JournalNumber); // test fiscal year runs 2000-2099; second posting
         Assert.Equal("Posted", edited.Status);
         Assert.Equal(250, edited.TotalCredit);
     }
@@ -92,6 +95,37 @@ public class ManualJournalTests
 
         // Saving as a draft outside a fiscal year is still allowed.
         Assert.Equal("Draft", (await v.CreateAsync(V(a, b, date: new DateTime(1999, 6, 1)), Tenant, User)).Status);
+    }
+
+    [Fact]
+    public async Task Posted_Journals_Are_Numbered_In_Sequence_Per_Fiscal_Year()
+    {
+        // FIN-009: JV-2526-00001... in FY 2025-26, restarting at 00001 in FY 2026-27 (July-June).
+        await using var db = new ERPDbContext(new DbContextOptionsBuilder<ERPDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        foreach (var (name, start) in new[] { ("FY 2025-26", 2025), ("FY 2026-27", 2026) })
+        {
+            var id = Guid.NewGuid();
+            db.FiscalYears.Add(new ERP.Domain.Core.FiscalYear { Id = id, FiscalYearId = id, TenantId = Tenant, Name = name,
+                StartDate = new DateTime(start, 7, 1), EndDate = new DateTime(start + 1, 6, 30), Status = "Active", IsActive = true });
+        }
+        db.SaveChanges();
+        var (v, acc) = Svc(db);
+        var a = Acc(db, "6100"); var b = Acc(db, "2104");
+        async Task<string> Post(DateTime d) => (await v.CreateAsync(V(a, b, post: true, date: d), Tenant, User)).JournalNumber;
+
+        Assert.Equal("JV-2526-00001", await Post(new DateTime(2026, 6, 10)));
+        Assert.Equal("JV-2526-00002", await Post(new DateTime(2026, 6, 30)));
+        Assert.Equal("JV-2627-00001", await Post(new DateTime(2026, 7, 1)));
+        // A late posting into last year continues last year's numbers; it doesn't restart or reuse this year's.
+        Assert.Equal("JV-2526-00003", await Post(new DateTime(2026, 6, 15)));
+        var current = await v.CreateAsync(V(a, b, post: true, date: new DateTime(2026, 8, 1)), Tenant, User);
+        Assert.Equal("JV-2627-00002", current.JournalNumber);
+
+        // A reversal is a posted journal too, so it takes the next number.
+        await acc.ReverseJournalAsync(current.JournalId, Tenant, User, "wrong", new DateTime(2026, 8, 2));
+        var detail = (await v.GetAsync(current.JournalId, Tenant))!;
+        Assert.Equal("JV-2627-00003", detail.ReversedByJournalNumber);
+        Assert.Equal(6, await db.Journals.Select(j => j.JournalNumber).Distinct().CountAsync());
     }
 
     [Fact]

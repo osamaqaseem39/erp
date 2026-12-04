@@ -72,7 +72,8 @@ public class ManualJournalService : IManualJournalService
             CurrencyCode = string.IsNullOrWhiteSpace(currency) ? "USD" : currency,
             ExchangeRate = 1m,
             Status = "Draft",
-            JournalNumber = $"JV-{DateTime.UtcNow:yyMM}-{id.ToString("N")[..6]}".ToUpperInvariant(),
+            // Temporary until posting, when the journal takes the next running number (FIN-009).
+            JournalNumber = $"DRAFT-{id.ToString("N")[..6]}".ToUpperInvariant(),
             IdempotencyKey = key,
             CreatedBy = userId.ToString(),
             CreatedAt = DateTime.UtcNow,

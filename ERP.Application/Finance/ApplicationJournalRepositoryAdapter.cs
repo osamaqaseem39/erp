@@ -2,6 +2,7 @@ using ERP.Application.Core.Settings;
 using ERP.Application.Interfaces.Finance;
 using ERP.Domain.Finance;
 using ERP.Infrastructure.Database;
+using ERP.Infrastructure.Numbering;
 using ERP.Shared.Abstractions;
 using ERP.Shared.Exceptions;
 using Microsoft.EntityFrameworkCore;
@@ -171,6 +172,8 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
 
         // Every posting must fall inside an open fiscal year (FIN-007).
         journal.FinancialYearId = await RequireFiscalYearAsync(tenantId, journal.JournalDate);
+        // FIN-009: posted journals get the next running number of the "Journals" series, by fiscal year.
+        journal.JournalNumber = await DocumentNumberService.NextForTenantAsync(_db, tenantId, JournalSequenceKey, journal.JournalDate);
 
         journal.Status = "Posted";
         journal.PostedAt = DateTime.UtcNow;
@@ -189,6 +192,8 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
         // Posted entries are final: the only way back is a reversal, which leaves both entries on record.
         throw new ValidationException("A posted journal can't be unposted. Reverse it instead.");
     }
+
+    public const string JournalSequenceKey = "finance.journal";
 
     private Task<Guid> RequireFiscalYearAsync(Guid tenantId, DateTime date) =>
         PeriodGuard.RequireFiscalYearAsync(_db, tenantId, date);
@@ -225,7 +230,7 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
             TotalDebit = original.TotalCredit,
             TotalCredit = original.TotalDebit,
             Status = "Posted",
-            JournalNumber = $"JV-REV-{DateTime.UtcNow:yyyyMMdd}-{revId:N}"[..24].ToUpperInvariant(),
+            JournalNumber = await DocumentNumberService.NextForTenantAsync(_db, tenantId, JournalSequenceKey, revDate),
             ReversedFromJournalId = original.JournalId != Guid.Empty ? original.JournalId : original.Id,
             PostedAt = DateTime.UtcNow,
             PostedBy = reversedBy,

@@ -22,9 +22,22 @@ public static class SequenceCatalog
         new("crm.salePreCost", "Sale pre-costs", "PC"),
         new("sales.dispatchAdvice", "Dispatch advices", "DA"),
         new("crm.customer", "Customers (created from leads)", "CU", 5, "Never"),
+        // Given when a journal is posted (drafts carry a temporary DRAFT- number), so posted journals have no gaps.
+        new("finance.journal", "Journals (on posting)", "JV", 5, ResetPolicies.FiscalYear),
     ];
 
     public static SequenceDefault? Find(string key) => All.FirstOrDefault(s => string.Equals(s.Key, key, StringComparison.OrdinalIgnoreCase));
+}
+
+public static class ResetPolicies
+{
+    public const string Never = "Never";
+    /// <summary>Restarts each January; the number carries the calendar year (QT-2026-00042).</summary>
+    public const string Yearly = "Yearly";
+    /// <summary>Restarts when a new fiscal year begins; the number carries the year, e.g. JV-2627-00001 for FY 2026-27.</summary>
+    public const string FiscalYear = "FiscalYear";
+
+    public static bool Resets(string policy) => policy is Yearly or FiscalYear;
 }
 
 public interface IDocumentNumberService
@@ -64,15 +77,75 @@ public sealed class DocumentNumberService : IDocumentNumberService
 
     public async Task<string> NextAsync(string key, CancellationToken cancellationToken = default)
     {
+        return await NextForTenantAsync(_db, TenantId, key, _clock.GetUtcNow().UtcDateTime, cancellationToken);
+    }
+
+    /// <summary>
+    /// Issues the next number of a tenant's sequence for a document dated <paramref name="date"/>
+    /// (the date decides the calendar or fiscal year the number belongs to).
+    /// </summary>
+    public static async Task<string> NextForTenantAsync(DbContext db, Guid tenantId, string key, DateTime date, CancellationToken cancellationToken = default)
+    {
         var definition = SequenceCatalog.Find(key) ?? throw new KeyNotFoundException($"Unknown document sequence '{key}'.");
-        var tenantId = TenantId;
-        await EnsureExistsAsync(tenantId, definition, cancellationToken);
+        await EnsureExistsAsync(db, tenantId, definition.Key, definition.Prefix, definition.Padding, definition.ResetPolicy,
+            definition.ResetPolicy == ResetPolicies.Yearly ? date.Year : null, cancellationToken);
+        var settings = await db.Set<DocumentSequence>().AsNoTracking()
+            .Where(s => s.TenantId == tenantId && s.SequenceKey == definition.Key)
+            .Select(s => new { s.Prefix, s.Padding, s.ResetPolicy }).SingleAsync(cancellationToken);
+        var (period, label) = await PeriodAsync(db, tenantId, settings.ResetPolicy, date, cancellationToken);
 
-        var issued = (await _db.Database
-            .SqlQueryRaw<IssuedNumber>(IncrementSql(), tenantId, definition.Key, Year)
-            .ToListAsync(cancellationToken)).Single();
+        // Fiscal-year numbering keeps one counter per fiscal year, so a late posting into last year
+        // continues last year's numbers instead of restarting the current count.
+        var counterKey = definition.Key;
+        if (settings.ResetPolicy == ResetPolicies.FiscalYear)
+        {
+            counterKey = PeriodKey(definition.Key, period);
+            await EnsureExistsAsync(db, tenantId, counterKey, settings.Prefix, settings.Padding, ResetPolicies.Never, null, cancellationToken);
+        }
 
-        return Format(issued.Prefix, issued.ResetPolicy, Year, issued.Value, issued.Padding);
+        long value;
+        if (db.Database.IsRelational())
+        {
+            value = (await db.Database
+                .SqlQueryRaw<IssuedNumber>(IncrementSql(db), tenantId, counterKey, period)
+                .ToListAsync(cancellationToken)).Single().Value;
+        }
+        else
+        {
+            // Non-relational test stores: same rules, without the row lock.
+            var row = await db.Set<DocumentSequence>().SingleAsync(s => s.TenantId == tenantId && s.SequenceKey == counterKey, cancellationToken);
+            var reset = ResetPolicies.Resets(row.ResetPolicy) && (row.LastResetYear ?? 0) != period;
+            value = reset ? 1 : row.NextNumber;
+            row.NextNumber = value + 1;
+            if (ResetPolicies.Resets(row.ResetPolicy)) row.LastResetYear = period;
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        return Format(settings.Prefix, settings.ResetPolicy, label, value, settings.Padding);
+    }
+
+    /// <summary>The counter row for one fiscal year of a sequence, e.g. finance.journal@2026.</summary>
+    public static string PeriodKey(string key, int period) => $"{key}@{period}";
+
+    /// <summary>
+    /// The counting period for a policy: the calendar year, or the start year of the fiscal year covering the date
+    /// (falls back to the calendar year when no fiscal year covers it). The label is what goes into the number.
+    /// </summary>
+    public static async Task<(int Period, string Label)> PeriodAsync(DbContext db, Guid tenantId, string policy, DateTime date, CancellationToken cancellationToken = default)
+    {
+        // Contexts without fiscal years (some test models) number by calendar year.
+        if (policy != ResetPolicies.FiscalYear || db.Model.FindEntityType(typeof(FiscalYear)) == null)
+            return (date.Year, date.Year.ToString());
+        var d = date.Date;
+        var fy = await db.Set<FiscalYear>().AsNoTracking()
+            .Where(f => f.TenantId == tenantId && f.StartDate <= d && f.EndDate >= d)
+            .OrderByDescending(f => f.StartDate)
+            .Select(f => new { f.StartDate, f.EndDate })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (fy == null) return (date.Year, date.Year.ToString());
+        var label = fy.StartDate.Year == fy.EndDate.Year
+            ? fy.StartDate.Year.ToString()
+            : $"{fy.StartDate.Year % 100:00}{fy.EndDate.Year % 100:00}";
+        return (fy.StartDate.Year, label);
     }
 
     public async Task<IReadOnlyList<DocumentSequenceDto>> ListAsync(CancellationToken cancellationToken = default)
@@ -82,16 +155,27 @@ public sealed class DocumentNumberService : IDocumentNumberService
             .Where(s => s.TenantId == tenantId)
             .ToDictionaryAsync(s => s.SequenceKey, StringComparer.OrdinalIgnoreCase, cancellationToken);
 
-        return SequenceCatalog.All.Select(d => stored.TryGetValue(d.Key, out var s)
-            ? ToDto(d, s.Prefix, s.Padding, s.ResetPolicy, NextFor(s))
-            : ToDto(d, d.Prefix, d.Padding, d.ResetPolicy, 1)).ToList();
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var fiscal = await PeriodAsync(_db, tenantId, ResetPolicies.FiscalYear, now, cancellationToken);
+        (int Period, string Label) PeriodOf(string policy) => policy == ResetPolicies.FiscalYear ? fiscal : (Year, Year.ToString());
+
+        return SequenceCatalog.All.Select(d =>
+        {
+            if (!stored.TryGetValue(d.Key, out var s)) return ToDto(d, d.Prefix, d.Padding, d.ResetPolicy, 1, PeriodOf(d.ResetPolicy).Label);
+            var p = PeriodOf(s.ResetPolicy);
+            var next = s.ResetPolicy == ResetPolicies.FiscalYear
+                ? (stored.TryGetValue(PeriodKey(d.Key, p.Period), out var c) ? c.NextNumber : 1)
+                : NextFor(s, p.Period);
+            return ToDto(d, s.Prefix, s.Padding, s.ResetPolicy, next, p.Label);
+        }).ToList();
     }
 
     public async Task<DocumentSequenceDto> UpdateAsync(string key, UpdateDocumentSequenceDto dto, CancellationToken cancellationToken = default)
     {
         var definition = SequenceCatalog.Find(key) ?? throw new KeyNotFoundException($"Unknown document sequence '{key}'.");
         var tenantId = TenantId;
-        await EnsureExistsAsync(tenantId, definition, cancellationToken);
+        await EnsureExistsAsync(_db, tenantId, definition.Key, definition.Prefix, definition.Padding, definition.ResetPolicy,
+            definition.ResetPolicy == ResetPolicies.Yearly ? Year : null, cancellationToken);
         var sequence = await _db.Set<DocumentSequence>().SingleAsync(s => s.TenantId == tenantId && s.SequenceKey == definition.Key, cancellationToken);
         // NextAsync advances the counter with raw SQL, so a tracked copy can be stale. Validate against the database.
         await _db.Entry(sequence).ReloadAsync(cancellationToken);
@@ -100,32 +184,48 @@ public sealed class DocumentNumberService : IDocumentNumberService
         var prefix = dto.Prefix?.Trim() ?? "";
         if (!PrefixPattern.IsMatch(prefix)) errors.Add("Prefix must be 1–20 letters or digits.");
         if (dto.Padding is < 1 or > 10) errors.Add("Digits must be between 1 and 10.");
-        if (dto.ResetPolicy is not ("Never" or "Yearly")) errors.Add("Reset must be Never or Yearly.");
+        if (dto.ResetPolicy is not (ResetPolicies.Never or ResetPolicies.Yearly or ResetPolicies.FiscalYear))
+            errors.Add("Reset must be Never, Yearly or FiscalYear.");
+        var (period, label) = await PeriodAsync(_db, tenantId, dto.ResetPolicy, _clock.GetUtcNow().UtcDateTime, cancellationToken);
         // Lowering the counter would hand out numbers that were already used.
-        if (dto.NextNumber < NextFor(sequence)) errors.Add($"Next number can't be lower than {NextFor(sequence)}; that would reuse numbers already issued.");
+        // Fiscal-year sequences count in a per-year row; "next number" means this fiscal year's.
+        DocumentSequence? counter = null;
+        if (dto.ResetPolicy == ResetPolicies.FiscalYear)
+        {
+            var counterKey = PeriodKey(definition.Key, period);
+            await EnsureExistsAsync(_db, tenantId, counterKey, prefix.Length > 0 ? prefix.ToUpperInvariant() : definition.Prefix, dto.Padding, ResetPolicies.Never, null, cancellationToken);
+            counter = await _db.Set<DocumentSequence>().SingleAsync(s => s.TenantId == tenantId && s.SequenceKey == counterKey, cancellationToken);
+            await _db.Entry(counter).ReloadAsync(cancellationToken);
+        }
+        var floor = counter?.NextNumber ?? NextFor(sequence, period);
+        if (dto.NextNumber < floor) errors.Add($"Next number can't be lower than {floor}; that would reuse numbers already issued.");
         if (errors.Count > 0) throw new ValidationException("The numbering settings are not valid.", errors);
 
         sequence.Prefix = prefix.ToUpperInvariant();
         sequence.Padding = dto.Padding;
         sequence.ResetPolicy = dto.ResetPolicy;
-        sequence.NextNumber = dto.NextNumber;
-        // Changing to yearly starts counting in the current year rather than resetting on the next issue.
-        if (dto.ResetPolicy == "Yearly") sequence.LastResetYear = Year;
+        if (counter != null) counter.NextNumber = dto.NextNumber;
+        else sequence.NextNumber = dto.NextNumber;
+        // A resetting sequence starts counting in the current period rather than resetting on the next issue.
+        if (ResetPolicies.Resets(dto.ResetPolicy)) sequence.LastResetYear = period;
         sequence.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
 
-        return ToDto(definition, sequence.Prefix, sequence.Padding, sequence.ResetPolicy, sequence.NextNumber);
+        return ToDto(definition, sequence.Prefix, sequence.Padding, sequence.ResetPolicy, counter?.NextNumber ?? sequence.NextNumber, label);
     }
 
     public static string Format(string prefix, string resetPolicy, int year, long number, int padding) =>
-        resetPolicy == "Yearly"
-            ? $"{prefix}-{year}-{number.ToString().PadLeft(padding, '0')}"
+        Format(prefix, resetPolicy, year.ToString(), number, padding);
+
+    public static string Format(string prefix, string resetPolicy, string periodLabel, long number, int padding) =>
+        ResetPolicies.Resets(resetPolicy)
+            ? $"{prefix}-{periodLabel}-{number.ToString().PadLeft(padding, '0')}"
             : $"{prefix}-{number.ToString().PadLeft(padding, '0')}";
 
-    /// <summary>The number the next document will get, accounting for a pending yearly reset.</summary>
-    private long NextFor(DocumentSequence s) => s.ResetPolicy == "Yearly" && s.LastResetYear != Year ? 1 : s.NextNumber;
+    /// <summary>The number the next document will get, accounting for a pending reset.</summary>
+    private static long NextFor(DocumentSequence s, int period) => ResetPolicies.Resets(s.ResetPolicy) && s.LastResetYear != period ? 1 : s.NextNumber;
 
-    private DocumentSequenceDto ToDto(SequenceDefault d, string prefix, int padding, string policy, long next) => new()
+    private static DocumentSequenceDto ToDto(SequenceDefault d, string prefix, int padding, string policy, long next, string label) => new()
     {
         Key = d.Key,
         Label = d.Label,
@@ -133,46 +233,46 @@ public sealed class DocumentNumberService : IDocumentNumberService
         Padding = padding,
         ResetPolicy = policy,
         NextNumber = next,
-        Preview = Format(prefix, policy, Year, next, padding),
+        Preview = Format(prefix, policy, label, next, padding),
     };
 
-    private async Task EnsureExistsAsync(Guid tenantId, SequenceDefault definition, CancellationToken cancellationToken)
+    private static async Task EnsureExistsAsync(DbContext db, Guid tenantId, string key, string prefix, int padding, string policy, int? lastResetYear, CancellationToken cancellationToken)
     {
-        var set = _db.Set<DocumentSequence>();
-        if (await set.AnyAsync(s => s.TenantId == tenantId && s.SequenceKey == definition.Key, cancellationToken)) return;
+        var set = db.Set<DocumentSequence>();
+        if (await set.AnyAsync(s => s.TenantId == tenantId && s.SequenceKey == key, cancellationToken)) return;
 
         var row = new DocumentSequence
         {
             TenantId = tenantId,
-            SequenceKey = definition.Key,
-            Prefix = definition.Prefix,
-            Padding = definition.Padding,
-            ResetPolicy = definition.ResetPolicy,
+            SequenceKey = key,
+            Prefix = prefix,
+            Padding = padding,
+            ResetPolicy = policy,
             NextNumber = 1,
-            LastResetYear = definition.ResetPolicy == "Yearly" ? Year : null,
+            LastResetYear = lastResetYear,
         };
         set.Add(row);
         try
         {
-            await _db.SaveChangesAsync(cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
             // Another request created it first (unique index on TenantId + SequenceKey). Use theirs.
-            _db.Entry(row).State = EntityState.Detached;
+            db.Entry(row).State = EntityState.Detached;
         }
     }
 
-    private string IncrementSql()
+    private static string IncrementSql(DbContext db)
     {
-        var entity = _db.Model.FindEntityType(typeof(DocumentSequence))!;
-        var provider = _db.Database.ProviderName ?? "";
+        var entity = db.Model.FindEntityType(typeof(DocumentSequence))!;
+        var provider = db.Database.ProviderName ?? "";
         var isSqlServer = provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase);
         var table = isSqlServer && entity.GetSchema() is string schema
             ? $"[{schema}].[{entity.GetTableName()}]"
             : $"\"{entity.GetTableName()}\"";
 
-        // {0} tenant, {1} key, {2} current year. The yearly reset issues 1 and leaves 2 as the next number.
+        // {0} tenant, {1} key, {2} period (calendar year, or fiscal year start year). A reset issues 1 and leaves 2 as the next number.
         const string set = """
             SET NextNumber = CASE WHEN ResetPolicy = 'Yearly' AND COALESCE(LastResetYear, 0) <> {2} THEN 2 ELSE NextNumber + 1 END,
                 LastResetYear = CASE WHEN ResetPolicy = 'Yearly' THEN {2} ELSE LastResetYear END
