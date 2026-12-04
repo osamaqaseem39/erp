@@ -99,6 +99,9 @@ public class CurrencyController : ERP.Api.Abstractions.ControllerBase
         if (dto.IsBaseCurrency == false && isBase)
             return BadRequest(ApiErrorMapper.ValidationError([new FluentValidation.Results.ValidationFailure(
                 nameof(dto.IsBaseCurrency), "This is the base currency. Make another currency the base instead.")]));
+        if (dto.IsActive == false && isBase)
+            return BadRequest(ApiErrorMapper.ValidationError([new FluentValidation.Results.ValidationFailure(
+                nameof(dto.IsActive), "The base currency can't be deactivated. Make another currency the base first.")]));
 
         return await HandleAsync(async () =>
         {

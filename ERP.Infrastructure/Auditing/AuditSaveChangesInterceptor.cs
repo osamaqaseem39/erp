@@ -31,7 +31,7 @@ public sealed class AuditSaveChangesInterceptor : SaveChangesInterceptor
     /// Shared lookup tables that are not BaseEntity (no Id/TenantId) but still change the books.
     /// Logged under the acting user's tenant, keyed by their primary key.
     /// </summary>
-    private static readonly HashSet<Type> SharedAuditedTypes = [typeof(ERP.Domain.Finance.Currency), typeof(ERP.Domain.Finance.ExchangeRate)];
+    private static readonly HashSet<Type> SharedAuditedTypes = [typeof(ERP.Domain.Finance.Currency), typeof(ERP.Domain.Finance.ExchangeRate), typeof(ERP.Domain.Finance.CompanyCurrency)];
 
     /// <summary>Never written to the audit trail in clear text.</summary>
     private static readonly HashSet<string> SecretProperties = new(StringComparer.OrdinalIgnoreCase)

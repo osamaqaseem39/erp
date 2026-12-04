@@ -70,6 +70,7 @@ public class ERPDbContext : DbContext
 
     // Finance Entities
     public DbSet<Currency> Currencies { get; set; }
+    public DbSet<CompanyCurrency> CompanyCurrencies { get; set; }
     public DbSet<ExchangeRate> ExchangeRates { get; set; }
     public DbSet<ChartOfAccount> ChartOfAccounts { get; set; }
     public DbSet<Payment> Payments { get; set; }
@@ -1146,6 +1147,16 @@ public class ERPDbContext : DbContext
             entity.Property(e => e.CurrencyName).IsRequired().HasMaxLength(100);
             entity.Property(e => e.Iso4217).HasMaxLength(3);
             entity.Property(e => e.Symbol).HasMaxLength(10);
+        });
+
+        modelBuilder.Entity<CompanyCurrency>(entity =>
+        {
+            entity.ToTable("CompanyCurrencies", "dbo");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.CurrencyCode).IsRequired().HasMaxLength(10);
+            entity.Property(e => e.CurrencyName).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Symbol).HasMaxLength(10);
+            entity.HasIndex(e => new { e.TenantId, e.CurrencyCode }).IsUnique();
         });
 
         // Configure ExchangeRate
