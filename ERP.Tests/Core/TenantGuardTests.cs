@@ -22,6 +22,33 @@ public class TenantGuardTests
         .Options);
 
     [Fact]
+    public async Task OwnersCanEditInventorySetupRows()
+    {
+        // INV-003: UnitOfMeasure (and 12 other entities) re-declared TenantId with `new`, so the guard saw an
+        // empty tenant and refused every edit with 403.
+        Guid id;
+        await using (var db = Db(Mine))
+        {
+            var unit = new ERP.Domain.SCM.UnitOfMeasure { UnitCode = "PCS", UnitName = "Pieces", Name = "Pieces" };
+            db.Add(unit);
+            await db.SaveChangesAsync();
+            id = unit.Id;
+            Assert.Equal(Mine, unit.TenantId);
+        }
+        await using (var db = Db(Mine))
+        {
+            var unit = await db.UnitsOfMeasure.SingleAsync(u => u.Id == id);
+            unit.Symbol = "pcs";
+            await db.SaveChangesAsync();
+        }
+        await using (var db = Db(Theirs))
+        {
+            (await db.UnitsOfMeasure.SingleAsync(u => u.Id == id)).Symbol = "x";
+            await Assert.ThrowsAsync<ForbiddenException>(() => db.SaveChangesAsync());
+        }
+    }
+
+    [Fact]
     public async Task NewRowsWithoutACompanyGetTheCallersCompany()
     {
         // INV-001: the category form sends no companyId and the column is NOT NULL.

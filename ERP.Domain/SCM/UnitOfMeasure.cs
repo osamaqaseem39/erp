@@ -14,7 +14,6 @@ public class UnitOfMeasure : BaseEntity
     public decimal? ConversionFactor { get; set; }
     public Guid? BaseUnitId { get; set; }
     public new bool IsActive { get; set; } = true;
-    public new Guid TenantId { get; set; }
     
     // Navigation properties
     public UnitOfMeasure? BaseUnit { get; set; }

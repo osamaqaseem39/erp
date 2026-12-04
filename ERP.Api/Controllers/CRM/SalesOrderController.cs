@@ -112,7 +112,7 @@ public class SalesOrderController : ERP.Api.Abstractions.ControllerBase
     {
         var ok = await _service.ApproveAsync(id, GetTenantId(), GetUserId());
         if (!ok)
-            return BadRequest(new ApiError { Status = 400, ErrorCode = ApiErrorCodes.BusinessRule, Message = "Unable to approve sales order (status, tenant, or creator cannot approve)" });
+            return BadRequest(new ApiError { Status = 400, ErrorCode = ApiErrorCodes.BusinessRule, Message = "This sales order can't be approved in its current status." });
         return Ok(new MessageResponse { Message = "Sales order approved successfully" });
     }
 

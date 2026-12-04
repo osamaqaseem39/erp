@@ -135,8 +135,7 @@ public class PurchaseOrderService : IPurchaseOrderService
         if (!DocumentWorkflow.CanTransition(entity.Status, "Issued", Transitions))
             return false;
         // ERP-FIX-6: creator cannot final-approve
-        if (DocumentWorkflow.IsSameActor(entity.CreatedBy, userId))
-            return false;
+        DocumentWorkflow.EnsureNotSameActor(entity.CreatedBy, userId, "purchase order");
 
         entity.Status = "Issued";
         entity.ApprovedBy = userId.ToString();

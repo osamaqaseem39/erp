@@ -138,29 +138,39 @@ public class SalesInvoiceService : ISalesInvoiceService
             PageNumber = 1,
             PageSize = 50
         });
-        var alreadyLinked = existing.Any(i =>
+        var linked = existing.FirstOrDefault(i =>
             i.SourceSalesInvoiceId == entity.Id
             || string.Equals(i.InvoiceNumber, arNumber, StringComparison.OrdinalIgnoreCase)
             || (i.Notes?.Contains($"SalesInvoice:{entity.Id}", StringComparison.OrdinalIgnoreCase) ?? false));
 
-        if (!alreadyLinked)
+        var arId = linked?.InvoiceId ?? Guid.Empty;
+        if (linked == null)
         {
-            await _financeInvoiceService.AddInvoiceAsync(new InvoiceCreateDto
+            var currency = _db == null ? null : await _db.Companies.AsNoTracking()
+                .Where(c => c.TenantId == tenantId).Select(c => c.Currency).FirstOrDefaultAsync();
+            arId = await _financeInvoiceService.AddInvoiceAsync(new InvoiceCreateDto
             {
                 CustomerId = entity.CustomerId,
                 InvoiceNumber = arNumber,
                 InvoiceDate = entity.InvoiceDate,
                 DueDate = entity.DueDate,
-                CurrencyCode = "USD",
+                CurrencyCode = string.IsNullOrWhiteSpace(currency) ? "USD" : currency,
                 SubTotal = entity.SubTotal,
                 TaxAmount = entity.TaxAmount,
                 TotalAmount = entity.TotalAmount,
-                Status = "Issued",
+                // Draft until its ledger journal is written below.
+                Status = "Draft",
                 SalesOrderId = entity.SalesOrderId,
                 SourceSalesInvoiceId = entity.Id,
                 Notes = $"SalesInvoice:{entity.Id}"
             }, tenantId, postedBy);
         }
+
+        // SAL-003: posting writes the ledger journal (Dr receivables / Cr sales, tax) in the same step.
+        // A missing account mapping, closed period or missing fiscal year stops the post here, and the
+        // sales invoice stays Draft. Re-posting is safe: the ledger step reuses an existing journal.
+        if (arId != Guid.Empty && await _financeInvoiceService.PostInvoiceAsync(arId, tenantId, postedBy) == Guid.Empty)
+            throw new ERP.Shared.Exceptions.ValidationException("The invoice could not be posted to the ledger.");
 
         return await _repository.PostInvoiceAsync(invoiceId, tenantId, postedBy);
     }

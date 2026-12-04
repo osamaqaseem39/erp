@@ -4,7 +4,6 @@ namespace ERP.Domain.Core;
 
 public class Setting : BaseEntity
 {
-    public new Guid TenantId { get; set; }
     public string SettingKey { get; set; } = string.Empty;
     public string SettingValue { get; set; } = string.Empty;
     public string? Description { get; set; }

@@ -4,7 +4,6 @@ namespace ERP.Domain.Core;
 
 public class Subscription : BaseEntity
 {
-    public new Guid TenantId { get; set; }
     public Guid PlanId { get; set; }
     public DateTime StartDate { get; set; }
     public DateTime EndDate { get; set; }

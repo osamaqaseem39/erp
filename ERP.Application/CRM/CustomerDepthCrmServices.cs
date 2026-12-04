@@ -612,7 +612,7 @@ public class SalePreCostService : ISalePreCostService
         var entity = await _repo.GetByIdAsync(id, tenantId);
         if (entity == null || tenantId == Guid.Empty) return false;
         if (!DocumentWorkflow.CanTransition(entity.Status, "Approved", Transitions)) return false;
-        if (DocumentWorkflow.IsSameActor(entity.CreatedBy, userId)) return false;
+        DocumentWorkflow.EnsureNotSameActor(entity.CreatedBy, userId, "document");
         entity.Status = "Approved";
         entity.UpdatedBy = userId.ToString();
         return await _repo.UpdateAsync(entity);

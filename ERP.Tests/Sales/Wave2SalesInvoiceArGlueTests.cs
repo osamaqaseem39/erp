@@ -65,7 +65,7 @@ public class Wave2SalesInvoiceArGlueTests
         Assert.Equal("SI-AR-1", ar.InvoiceNumber);
         Assert.Equal(88m, ar.TotalAmount); // 80 + 8 tax
         Assert.Equal(88m, ar.Balance);
-        Assert.Equal("Issued", ar.Status);
+        Assert.Equal("Posted", ar.Status);
 
         Assert.False(await sales.PostInvoiceAsync(id, Tenant, User));
     }

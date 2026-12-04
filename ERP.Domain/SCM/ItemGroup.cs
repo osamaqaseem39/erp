@@ -9,7 +9,6 @@ public class ItemGroup : BaseEntity
     public Guid? ParentGroupId { get; set; }
     public string? Description { get; set; }
     public new bool IsActive { get; set; } = true;
-    public new Guid TenantId { get; set; }
     
     // Navigation properties
     public ItemGroup? ParentGroup { get; set; }

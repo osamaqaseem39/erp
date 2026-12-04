@@ -78,7 +78,7 @@ public class Fix5Fix6WorkflowTests
         var id = await svc.CreateAsync(new CreatePurchaseRequisitionDto { Details = [] }, Tenant, Creator);
 
         // FIX-6: creator must not be able to approve their own PR
-        Assert.False(await svc.ApproveAsync(id, Tenant, Creator));
+        await Assert.ThrowsAsync<ERP.Shared.Exceptions.ForbiddenException>(() => svc.ApproveAsync(id, Tenant, Creator)); // creator can't approve
         Assert.Equal("Draft", (await svc.GetByIdAsync(id, Tenant))!.Status);
     }
 

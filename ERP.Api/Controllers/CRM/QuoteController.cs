@@ -120,7 +120,7 @@ public class QuoteController : ERP.Api.Abstractions.ControllerBase
     {
         var ok = await _service.ApproveAsync(id, GetTenantId(), GetUserId());
         if (!ok)
-            return BadRequest(new ApiError { Status = 400, ErrorCode = ApiErrorCodes.BusinessRule, Message = "Unable to approve quote (status, tenant, or creator cannot approve)" });
+            return BadRequest(new ApiError { Status = 400, ErrorCode = ApiErrorCodes.BusinessRule, Message = "This quote can't be approved in its current status." });
         return Ok(new MessageResponse { Message = "Quote approved successfully" });
     }
 

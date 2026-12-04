@@ -147,8 +147,7 @@ public class SalesOrderService : ISalesOrderService
         if (!DocumentWorkflow.CanTransition(entity.Status, "Approved", Transitions))
             return false;
         // ERP-FIX-6: creator cannot final-approve
-        if (DocumentWorkflow.IsSameActor(entity.CreatedBy, userId))
-            return false;
+        DocumentWorkflow.EnsureNotSameActor(entity.CreatedBy, userId, "sales order");
 
         var lines = entity.SalesOrderLines?.Count > 0
             ? entity.SalesOrderLines.ToList()

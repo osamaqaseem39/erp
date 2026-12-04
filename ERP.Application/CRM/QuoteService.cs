@@ -144,8 +144,7 @@ public class QuoteService : IQuoteService
         if (!DocumentWorkflow.CanTransition(entity.Status, "Accepted", Transitions))
             return false;
         // ERP-FIX-6: creator cannot final-approve
-        if (DocumentWorkflow.IsSameActor(entity.CreatedBy, userId))
-            return false;
+        DocumentWorkflow.EnsureNotSameActor(entity.CreatedBy, userId, "quote");
 
         entity.Status = "Accepted";
         entity.UpdatedBy = userId.ToString();

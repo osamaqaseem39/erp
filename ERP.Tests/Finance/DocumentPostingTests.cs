@@ -1,4 +1,7 @@
 using ERP.Application.Finance;
+using ERP.Application.Sales;
+using ERP.Infrastructure.Repositories.Sales;
+using ERP.Shared.DTOs.Sales;
 using ERP.Domain.Finance;
 using ERP.Infrastructure.Database;
 using ERP.Shared.DTOs.Finance;
@@ -40,6 +43,53 @@ public class DocumentPostingTests
     private static async Task<Dictionary<Guid, decimal>> Net(ERPDbContext db) =>
         (await db.JournalEntries.Where(e => db.Journals.Any(j => j.JournalId == e.JournalId && JournalStatuses.InLedger.Contains(j.Status))).ToListAsync())
         .GroupBy(e => e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit));
+
+    private static SalesInvoiceService Sales(ERPDbContext db) => new(
+        new SalesInvoiceRepository(db), new SalesInvoiceLineRepository(db),
+        new InvoiceService(new ApplicationInvoiceRepositoryAdapter(db), posting: new DocumentPostingService(db)),
+        new TestCoreSettings(), db);
+
+    private static Task<Guid> SalesInvoice(SalesInvoiceService sales) => sales.CreateAsync(new CreateSalesInvoiceDto
+    {
+        InvoiceNumber = "TEST-INV-1", CustomerId = Guid.NewGuid(), InvoiceDate = Day, DueDate = Day.AddDays(30),
+        Lines = [new CreateSalesInvoiceLineDto { ItemId = Guid.NewGuid(), Description = "Widget", Quantity = 10, UnitPrice = 1000, LineNumber = 1 }],
+    }, Tenant, User);
+
+    [Fact]
+    public async Task Posting_A_Sales_Invoice_Writes_The_Ledger_In_The_Same_Step()
+    {
+        // SAL-003: "Posted" sales invoices used to leave receivables and revenue out of the books.
+        await using var db = Db();
+        var ar = Acc(db, "1130", "Asset", AccountPurposes.AccountsReceivable);
+        var sales = Acc(db, "4100", "Revenue", AccountPurposes.SalesRevenue);
+        var svc = Sales(db);
+        var id = await SalesInvoice(svc);
+
+        Assert.True(await svc.PostInvoiceAsync(id, Tenant, User));
+
+        var net = await Net(db);
+        Assert.Equal(10_000m, net[ar]);
+        Assert.Equal(-10_000m, net[sales]);
+        Assert.Equal("Posted", (await svc.GetByIdAsync(id, Tenant))!.Status);
+    }
+
+    [Fact]
+    public async Task A_Sales_Invoice_That_Cannot_Reach_The_Ledger_Stays_Draft()
+    {
+        await using var db = Db();
+        Acc(db, "1130", "Asset", AccountPurposes.AccountsReceivable); // no sales revenue mapping
+        var svc = Sales(db);
+        var id = await SalesInvoice(svc);
+
+        await Assert.ThrowsAnyAsync<ERPException>(() => svc.PostInvoiceAsync(id, Tenant, User));
+        Assert.Equal("Draft", (await svc.GetByIdAsync(id, Tenant))!.Status);
+        Assert.Empty(await db.Journals.ToListAsync());
+
+        // Once mapped, posting again works and creates exactly one journal.
+        Acc(db, "4100", "Revenue", AccountPurposes.SalesRevenue);
+        Assert.True(await svc.PostInvoiceAsync(id, Tenant, User));
+        Assert.Single(await db.Journals.ToListAsync());
+    }
 
     [Fact]
     public async Task Invoice_Posts_Once_By_Line_Account_And_Void_Reverses()

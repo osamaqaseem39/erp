@@ -71,7 +71,7 @@ public class QuoteWorkflowTests
         var id = await CreateDraftAsync(svc);
 
         Assert.Equal("Draft", (await svc.GetByIdAsync(id, Tenant))!.Status);
-        Assert.False(await svc.ApproveAsync(id, Tenant, Creator));
+        await Assert.ThrowsAsync<ERP.Shared.Exceptions.ForbiddenException>(() => svc.ApproveAsync(id, Tenant, Creator)); // creator can't approve
         Assert.True(await svc.ApproveAsync(id, Tenant, Approver));
         Assert.Equal("Accepted", (await svc.GetByIdAsync(id, Tenant))!.Status);
     }

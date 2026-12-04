@@ -66,7 +66,7 @@ public class PurchaseOrderPersistenceTests
             Details = [new CreatePurchaseOrderDetailDto { ItemId = Item, Quantity = 1, UnitPrice = 10 }]
         }, Tenant, User);
 
-        Assert.False(await service.ApproveAsync(id, Tenant, User)); // ERP-FIX-6: creator cannot approve
+        await Assert.ThrowsAsync<ERP.Shared.Exceptions.ForbiddenException>(() => service.ApproveAsync(id, Tenant, User)); // creator can't approve // ERP-FIX-6: creator cannot approve
         Assert.True(await service.ApproveAsync(id, Tenant, Approver));
         var loaded = await service.GetByIdAsync(id, Tenant);
         Assert.Equal("Issued", loaded!.Status);
