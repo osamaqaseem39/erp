@@ -166,6 +166,8 @@ public static class ModuleServiceCollectionExtensions
         services.AddScoped<ICustomerService, CustomerService>();
         services.AddScoped<IContactService, ContactService>();
         services.AddScoped<ILeadService, LeadService>();
+        services.AddScoped<ERP.Application.CRM.IWhatsAppService, ERP.Application.CRM.WhatsAppService>();
+        services.AddHttpClient(ERP.Application.CRM.WhatsAppService.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(30));
         services.AddScoped<IOpportunityService, OpportunityService>();
         services.AddScoped<IQuoteService, QuoteService>();
         services.AddScoped<ISalesOrderService, SalesOrderService>();

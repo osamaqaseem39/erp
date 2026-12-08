@@ -129,6 +129,8 @@ public class ERPDbContext : DbContext
     // CRM Entities
     public DbSet<Customer> Customers { get; set; }
     public DbSet<Lead> Leads { get; set; }
+    public DbSet<WhatsAppAccount> WhatsAppAccounts { get; set; }
+    public DbSet<WhatsAppMessage> WhatsAppMessages { get; set; }
     public DbSet<Opportunity> Opportunities { get; set; }
     public DbSet<Activity> Activities { get; set; }
     public DbSet<Campaign> Campaigns { get; set; }
@@ -1866,6 +1868,31 @@ public class ERPDbContext : DbContext
 
     private static void ConfigureCrmExtendedEntities(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<WhatsAppAccount>(entity =>
+        {
+            entity.ToTable("WhatsAppAccounts");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.PhoneNumberId).HasMaxLength(64);
+            entity.Property(e => e.BusinessAccountId).HasMaxLength(64);
+            entity.Property(e => e.DisplayPhoneNumber).HasMaxLength(32);
+            entity.Property(e => e.VerifyToken).HasMaxLength(128);
+            entity.HasIndex(e => e.PhoneNumberId).IsUnique();
+            entity.HasIndex(e => e.TenantId).IsUnique();
+        });
+        modelBuilder.Entity<WhatsAppMessage>(entity =>
+        {
+            entity.ToTable("WhatsAppMessages");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Direction).HasMaxLength(8);
+            entity.Property(e => e.ContactPhone).HasMaxLength(32);
+            entity.Property(e => e.ContactName).HasMaxLength(256);
+            entity.Property(e => e.MessageType).HasMaxLength(32);
+            entity.Property(e => e.TemplateName).HasMaxLength(256);
+            entity.Property(e => e.Status).HasMaxLength(32);
+            entity.Property(e => e.WaMessageId).HasMaxLength(128);
+            entity.HasIndex(e => new { e.TenantId, e.ContactPhone, e.SentAt });
+            entity.HasIndex(e => e.WaMessageId);
+        });
         modelBuilder.Entity<CustomerGroup>(entity =>
         {
             entity.ToTable("CustomerGroups");
