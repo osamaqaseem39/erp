@@ -124,6 +124,17 @@ public class QuoteController : ERP.Api.Abstractions.ControllerBase
         return Ok(new MessageResponse { Message = "Quote approved successfully" });
     }
 
+    /// <summary>CRM-003: the customer accepted the quote; it can now become a sales order.</summary>
+    [HttpPost("{id}/accept")]
+    [ProducesResponseType(typeof(MessageResponse), OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> Accept(Guid id)
+    {
+        var ok = await _service.AcceptAsync(id, GetTenantId(), GetUserId());
+        if (!ok)
+            return NotFound(new ApiError { Status = 404, ErrorCode = ApiErrorCodes.NotFound, Message = "Quote not found" });
+        return Ok(new MessageResponse { Message = "Quote accepted" });
+    }
+
     [HttpPost("{id}/reject")]
     [ProducesResponseType(typeof(MessageResponse), OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> Reject(Guid id)

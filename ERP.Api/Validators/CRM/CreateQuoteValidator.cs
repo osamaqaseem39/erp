@@ -7,9 +7,10 @@ public class CreateQuoteValidator : BaseValidator<CreateQuoteDto>
 {
     public CreateQuoteValidator()
     {
+        // Blank = next number from the numbering series (NUM-001).
         RuleFor(x => x.QuoteNumber)
-            .NotEmpty().WithMessage("Quote number is required")
-            .MaximumLength(50).WithMessage("Quote number cannot exceed 50 characters");
+            .MaximumLength(50).WithMessage("Quote number cannot exceed 50 characters")
+            .When(x => !string.IsNullOrEmpty(x.QuoteNumber));
 
         RuleFor(x => x.CustomerId)
             .NotEmpty().WithMessage("Customer ID is required");
@@ -26,9 +27,10 @@ public class CreateQuoteValidator : BaseValidator<CreateQuoteDto>
             .NotEmpty().WithMessage("Valid until date is required")
             .GreaterThan(x => x.QuoteDate).WithMessage("Valid until date must be after quote date");
 
+        // New documents always start as Draft; the server sets the status.
         RuleFor(x => x.Status)
-            .NotEmpty().WithMessage("Status is required")
-            .MaximumLength(50).WithMessage("Status cannot exceed 50 characters");
+            .MaximumLength(50).WithMessage("Status cannot exceed 50 characters")
+            .When(x => !string.IsNullOrEmpty(x.Status));
 
         RuleFor(x => x.SubTotal)
             .GreaterThanOrEqualTo(0).WithMessage("Sub total must be greater than or equal to 0")

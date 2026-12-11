@@ -17,6 +17,8 @@ public interface IDocumentPostingService
     Task<Guid> PostInvoiceAsync(Guid invoiceId, Guid tenantId, Guid userId);
     Task<Guid> PostBillAsync(Guid billId, Guid tenantId, Guid userId);
     Task<Guid> PostPaymentAsync(Guid paymentId, Guid tenantId, Guid userId);
+    /// <summary>Dr Cost of goods sold / Cr Inventory for stock issued to a customer. A zero cost writes nothing.</summary>
+    Task<Guid> PostStockIssueAsync(string sourceTable, Guid sourceId, string number, DateTime date, decimal cost, Guid tenantId, Guid userId);
     /// <summary>Reverses the document's live journal, if it has one. Returns the number reversed.</summary>
     Task<int> ReverseAsync(string sourceTable, Guid sourceId, Guid tenantId, Guid userId, string? reason = null);
     Task<PostingBackfillResultDto> BackfillAsync(Guid tenantId, Guid userId, bool dryRun);
@@ -27,6 +29,7 @@ public class DocumentPostingService : IDocumentPostingService
     public const string Invoices = "Invoices";
     public const string Bills = "Bills";
     public const string Payments = "Payments";
+    public const string DispatchAdvices = "DispatchAdvices";
 
     private static readonly string[] PostedInvoiceStatuses = ["Posted", "Issued", "Sent", "Paid", "PartiallyPaid", "Overdue"];
     private static readonly string[] PostedPaymentStatuses = ["Completed", "Reconciled"];
@@ -132,6 +135,24 @@ public class DocumentPostingService : IDocumentPostingService
             lines = [new(ap, amount, 0, $"Payment {label}", who == Guid.Empty ? Bills : "Suppliers", who == Guid.Empty ? p.RelatedBillId : who), new(money, 0, amount, $"Payment {label}")];
         }
         return await CreateAsync(tenantId, userId, Payments, p.Id, received ? "Receipt" : "Payment", date, $"{(received ? "Receipt" : "Payment")} {label}", p.ReferenceNumber ?? p.Reference, p.CurrencyCode, lines);
+    }
+
+    public async Task<Guid> PostStockIssueAsync(string sourceTable, Guid sourceId, string number, DateTime date, decimal cost, Guid tenantId, Guid userId)
+    {
+        var live = await LiveJournalAsync(sourceTable, sourceId, tenantId);
+        if (live != null) return live.Value;
+        cost = Math.Round(cost, 2);
+        if (cost <= 0) return Guid.Empty;
+
+        var cogs = await RequireAsync(AccountPurposes.CostOfGoodsSold, tenantId, date);
+        var inventory = await RequireAsync(AccountPurposes.Inventory, tenantId, date);
+        var currency = await _db.Companies.AsNoTracking().Where(c => c.TenantId == tenantId).Select(c => c.Currency).FirstOrDefaultAsync();
+        var lines = new List<Line>
+        {
+            new(cogs, cost, 0, $"Cost of goods sold — {number}"),
+            new(inventory, 0, cost, $"Stock issued — {number}"),
+        };
+        return await CreateAsync(tenantId, userId, sourceTable, sourceId, "Stock", date, $"Dispatch {number}", number, currency, lines);
     }
 
     public async Task<int> ReverseAsync(string sourceTable, Guid sourceId, Guid tenantId, Guid userId, string? reason = null)

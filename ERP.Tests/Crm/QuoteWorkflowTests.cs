@@ -129,7 +129,7 @@ public class QuoteWorkflowTests
         var soId = await svc.ConvertToSalesOrderAsync(id, Tenant, Approver);
         Assert.NotEqual(Guid.Empty, soId);
         Assert.Equal("Converted", (await svc.GetByIdAsync(id, Tenant))!.Status);
-        Assert.False(await svc.RejectAsync(id, Tenant, Approver));
+        await Assert.ThrowsAsync<ERP.Shared.Exceptions.ValidationException>(() => svc.RejectAsync(id, Tenant, Approver));
     }
 
     [Fact]

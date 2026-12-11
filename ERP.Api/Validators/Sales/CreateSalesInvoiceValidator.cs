@@ -7,9 +7,10 @@ public class CreateSalesInvoiceValidator : BaseValidator<CreateSalesInvoiceDto>
 {
     public CreateSalesInvoiceValidator()
     {
+        // Blank = next number from the numbering series (NUM-001).
         RuleFor(x => x.InvoiceNumber)
-            .NotEmpty().WithMessage("Invoice number is required")
-            .MaximumLength(50).WithMessage("Invoice number cannot exceed 50 characters");
+            .MaximumLength(50).WithMessage("Invoice number cannot exceed 50 characters")
+            .When(x => !string.IsNullOrEmpty(x.InvoiceNumber));
 
         RuleFor(x => x.CustomerId)
             .NotEmpty().WithMessage("Customer ID is required");
@@ -31,9 +32,10 @@ public class CreateSalesInvoiceValidator : BaseValidator<CreateSalesInvoiceDto>
         RuleFor(x => x.TotalAmount)
             .GreaterThanOrEqualTo(0).WithMessage("Total amount must be greater than or equal to 0");
 
+        // New documents always start as Draft; the server sets the status.
         RuleFor(x => x.Status)
-            .NotEmpty().WithMessage("Status is required")
-            .MaximumLength(50).WithMessage("Status cannot exceed 50 characters");
+            .MaximumLength(50).WithMessage("Status cannot exceed 50 characters")
+            .When(x => !string.IsNullOrEmpty(x.Status));
 
         RuleFor(x => x.Notes)
             .MaximumLength(1000).WithMessage("Notes cannot exceed 1000 characters")

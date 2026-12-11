@@ -16,11 +16,14 @@ public static class SequenceCatalog
     [
         new("crm.lead", "Leads", "LD"),
         new("crm.opportunity", "Opportunities", "OP"),
-        new("crm.quote", "Quotes", "QT"),
-        new("crm.salesOrder", "Sales orders", "SO"),
+        // Sales documents restart each fiscal year (July–June by default): QT-2627-00001 (NUM-001).
+        new("crm.quote", "Quotes", "QT", 5, ResetPolicies.FiscalYear),
+        new("crm.salesOrder", "Sales orders", "SO", 5, ResetPolicies.FiscalYear),
         new("crm.saleEnquiry", "Sale enquiries", "SE"),
         new("crm.salePreCost", "Sale pre-costs", "PC"),
-        new("sales.dispatchAdvice", "Dispatch advices", "DA"),
+        new("sales.dispatchAdvice", "Dispatch advices", "DA", 5, ResetPolicies.FiscalYear),
+        new("sales.invoice", "Sales invoices", "INV", 5, ResetPolicies.FiscalYear),
+        new("finance.payment", "Payments and receipts", "PAY", 5, ResetPolicies.FiscalYear),
         new("crm.customer", "Customers (created from leads)", "CU", 5, "Never"),
         // Given when a journal is posted (drafts carry a temporary DRAFT- number), so posted journals have no gaps.
         new("finance.journal", "Journals (on posting)", "JV", 5, ResetPolicies.FiscalYear),

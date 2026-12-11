@@ -7,9 +7,10 @@ public class CreateSalesOrderValidator : BaseValidator<CreateSalesOrderDto>
 {
     public CreateSalesOrderValidator()
     {
+        // Blank = next number from the numbering series (NUM-001).
         RuleFor(x => x.OrderNumber)
-            .NotEmpty().WithMessage("Order number is required")
-            .MaximumLength(50).WithMessage("Order number cannot exceed 50 characters");
+            .MaximumLength(50).WithMessage("Order number cannot exceed 50 characters")
+            .When(x => !string.IsNullOrEmpty(x.OrderNumber));
 
         RuleFor(x => x.CustomerId)
             .NotEmpty().WithMessage("Customer ID is required");
@@ -26,9 +27,10 @@ public class CreateSalesOrderValidator : BaseValidator<CreateSalesOrderDto>
             .NotEmpty().WithMessage("Required date is required")
             .GreaterThan(x => x.OrderDate).WithMessage("Required date must be after order date");
 
+        // New documents always start as Draft; the server sets the status.
         RuleFor(x => x.Status)
-            .NotEmpty().WithMessage("Status is required")
-            .MaximumLength(50).WithMessage("Status cannot exceed 50 characters");
+            .MaximumLength(50).WithMessage("Status cannot exceed 50 characters")
+            .When(x => !string.IsNullOrEmpty(x.Status));
 
         RuleFor(x => x.SubTotal)
             .GreaterThan(0).WithMessage("Sub total must be greater than 0");

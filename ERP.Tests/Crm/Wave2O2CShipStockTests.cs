@@ -169,7 +169,9 @@ public class Wave2O2CShipStockTests
     }
 
     [Fact]
-    public async Task Approve_Fails_WhenInsufficientStock()
+    // SAL-004 (2026-12-11): approving an order no longer waits for stock; it reserves what is on hand and
+    // the no-negative-stock rule is enforced when the goods are dispatched or shipped.
+    public async Task Approve_Succeeds_WhenInsufficientStock_And_Reserves_Nothing()
     {
         await using var db = Db();
         var stock = new StockService(new StockBalanceRepository(db), tenant: new FixedTenant());
@@ -189,8 +191,9 @@ public class Wave2O2CShipStockTests
                 new CreateSalesOrderLineDto { ItemId = Item, Quantity = 2, UnitPrice = 10 }
             ]
         }, Tenant, creator);
-        Assert.False(await svc.ApproveAsync(orderId, Tenant, approver));
-        Assert.Equal("Draft", (await svc.GetByIdAsync(orderId, Tenant))!.Status);
+        Assert.True(await svc.ApproveAsync(orderId, Tenant, approver));
+        Assert.Equal("Approved", (await svc.GetByIdAsync(orderId, Tenant))!.Status);
+        Assert.False(await svc.ShipAsync(orderId, Tenant, approver));
     }
 
     [Fact]

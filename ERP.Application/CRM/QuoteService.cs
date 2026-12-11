@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using ERP.Application.Common;
 using ERP.Application.Interfaces.CRM;
 using ERP.Domain.CRM;
@@ -25,14 +26,17 @@ public class QuoteService : IQuoteService
     private readonly IQuoteLineRepository _lineRepository;
     private readonly ISalesOrderRepository _salesOrderRepository;
     private readonly ISalesOrderLineRepository _salesOrderLineRepository;
+    private readonly ERP.Infrastructure.Database.ERPDbContext? _db;
 
     public QuoteService(
         IQuoteRepository repository,
         IQuoteLineRepository lineRepository,
         ISalesOrderRepository salesOrderRepository,
         ISalesOrderLineRepository salesOrderLineRepository,
-        IDocumentNumberService numbers)
+        IDocumentNumberService numbers,
+        ERP.Infrastructure.Database.ERPDbContext? db = null)
     {
+        _db = db;
         _repository = repository;
         _lineRepository = lineRepository;
         _salesOrderRepository = salesOrderRepository;
@@ -64,6 +68,7 @@ public class QuoteService : IQuoteService
         entity.CreatedBy = userId != Guid.Empty ? userId.ToString() : dto.CreatedBy;
         if (string.IsNullOrWhiteSpace(entity.QuoteNumber))
             entity.QuoteNumber = await _numbers.NextAsync("crm.quote");
+        await CopyCustomerTermsAsync(entity, tenantId);
 
         ApplyLineTotals(entity, dto.QuoteLines);
         var quoteId = await _repository.CreateAsync(entity);
@@ -152,12 +157,40 @@ public class QuoteService : IQuoteService
         return await _repository.UpdateAsync(entity);
     }
 
+    /// <summary>
+    /// CRM-003: records that the customer accepted the quote (Draft or Sent → Accepted), so it can become
+    /// a sales order. The order itself still needs approval by someone other than its creator.
+    /// </summary>
+    public async Task<bool> AcceptAsync(Guid id, Guid tenantId, Guid userId)
+    {
+        var entity = await GetScopedAsync(id, tenantId);
+        if (entity == null) return false;
+        if (!DocumentWorkflow.CanTransition(entity.Status, "Accepted", Transitions))
+            throw new ERP.Shared.Exceptions.ValidationException($"Quote {entity.QuoteNumber} is {entity.Status}; only a Draft or Sent quote can be accepted.");
+        entity.Status = "Accepted";
+        entity.UpdatedBy = userId.ToString();
+        entity.UpdatedAt = DateTime.UtcNow;
+        return await _repository.UpdateAsync(entity);
+    }
+
+    /// <summary>Fills credit days and payment terms from the customer when the quote doesn't set them.</summary>
+    private async Task CopyCustomerTermsAsync(Quote entity, Guid tenantId)
+    {
+        if (_db == null || entity.CustomerId is not { } customerId || customerId == Guid.Empty) return;
+        var c = await _db.Customers.AsNoTracking()
+            .Where(x => x.Id == customerId && x.TenantId == tenantId)
+            .Select(x => new { x.CreditDays, x.PaymentTermId }).FirstOrDefaultAsync();
+        if (c == null) return;
+        if (entity.CreditDays <= 0) entity.CreditDays = c.CreditDays;
+        if (entity.PaymentTermId is null || entity.PaymentTermId == Guid.Empty) entity.PaymentTermId = c.PaymentTermId;
+    }
+
     public async Task<bool> RejectAsync(Guid id, Guid tenantId, Guid userId)
     {
         var entity = await GetScopedAsync(id, tenantId);
         if (entity == null) return false;
         if (!DocumentWorkflow.CanTransition(entity.Status, "Rejected", Transitions))
-            return false;
+            throw new ERP.Shared.Exceptions.ValidationException($"Quote {entity.QuoteNumber} is {entity.Status}; only a Draft or Sent quote can be rejected.");
 
         entity.Status = "Rejected";
         entity.UpdatedBy = userId.ToString();
@@ -262,7 +295,7 @@ public class QuoteService : IQuoteService
         QuoteNumber = entity.QuoteNumber,
         CustomerId = entity.CustomerId,
         OpportunityId = entity.OpportunityId,
-        CustomerName = entity.Customer?.CompanyName ?? string.Empty,
+        CustomerName = string.IsNullOrWhiteSpace(entity.Customer?.CompanyName) ? entity.Customer?.CustomerName ?? string.Empty : entity.Customer!.CompanyName,
         QuoteDate = entity.QuoteDate,
         ValidUntil = entity.ValidUntil,
         Status = entity.Status,

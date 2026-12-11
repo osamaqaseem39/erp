@@ -99,14 +99,14 @@ public sealed class DocumentNumberServiceTests : IDisposable
     {
         await using var db = NewDb();
         var numbers = Service(db);
-        await numbers.NextAsync("crm.quote"); // 1 issued, next is 2
+        await numbers.NextAsync("crm.lead"); // 1 issued, next is 2 (calendar-year series; sales series reset by fiscal year)
 
         await Assert.ThrowsAsync<ValidationException>(() =>
-            numbers.UpdateAsync("crm.quote", new UpdateDocumentSequenceDto { Prefix = "QUO", Padding = 4, ResetPolicy = "Never", NextNumber = 1 }));
+            numbers.UpdateAsync("crm.lead", new UpdateDocumentSequenceDto { Prefix = "QUO", Padding = 4, ResetPolicy = "Never", NextNumber = 1 }));
 
-        var updated = await numbers.UpdateAsync("crm.quote", new UpdateDocumentSequenceDto { Prefix = "quo", Padding = 4, ResetPolicy = "Never", NextNumber = 500 });
+        var updated = await numbers.UpdateAsync("crm.lead", new UpdateDocumentSequenceDto { Prefix = "quo", Padding = 4, ResetPolicy = "Never", NextNumber = 500 });
         Assert.Equal("QUO-0500", updated.Preview);
-        Assert.Equal("QUO-0500", await numbers.NextAsync("crm.quote"));
+        Assert.Equal("QUO-0500", await numbers.NextAsync("crm.lead"));
     }
 
     [Theory]
