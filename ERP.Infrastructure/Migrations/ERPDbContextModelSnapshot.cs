@@ -2089,6 +2089,13 @@ namespace ERP.Infrastructure.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)")
+                        .HasDefaultValue("USD");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -3190,6 +3197,9 @@ namespace ERP.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTime?>("EffectiveFrom")
+                        .HasColumnType("datetime2");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
@@ -3211,8 +3221,9 @@ namespace ERP.Infrastructure.Migrations
 
                     b.HasIndex("AccountId");
 
-                    b.HasIndex("TenantId", "Purpose")
-                        .IsUnique();
+                    b.HasIndex("TenantId", "Purpose", "EffectiveFrom")
+                        .IsUnique()
+                        .HasFilter(null);
 
                     b.ToTable("AccountDefaults");
                 });
@@ -3222,6 +3233,10 @@ namespace ERP.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CloseReason")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
@@ -3761,6 +3776,19 @@ namespace ERP.Infrastructure.Migrations
 
                     b.Property<bool>("IsPostingAllowed")
                         .HasColumnType("bit");
+
+                    b.Property<string>("NormalBalance")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("ControlType")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<int>("SortOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
 
                     b.Property<Guid?>("ParentAccountId")
                         .HasColumnType("uniqueidentifier");
@@ -4510,6 +4538,10 @@ namespace ERP.Infrastructure.Migrations
                     b.Property<Guid>("JournalId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<string>("JournalNumber")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -4563,6 +4595,10 @@ namespace ERP.Infrastructure.Migrations
                     b.HasIndex("CashOrBankAccountId");
 
                     b.HasIndex("TenantId", "ChequeNumber");
+
+                    b.HasIndex("TenantId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasFilter("[IdempotencyKey] IS NOT NULL");
 
                     b.HasIndex("TenantId", "ChequeStatus");
 

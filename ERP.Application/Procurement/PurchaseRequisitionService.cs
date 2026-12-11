@@ -119,7 +119,7 @@ public class PurchaseRequisitionService : IPurchaseRequisitionService
         // ERP-FIX-5: use canonical transition table
         if (!DocumentWorkflow.CanTransition(entity.Status, "Approved", Transitions)) return false;
         // ERP-FIX-6: creator cannot approve their own requisition
-        if (DocumentWorkflow.IsSameActor(entity.CreatedBy, userId)) return false;
+        DocumentWorkflow.EnsureNotSameActor(entity.CreatedBy, userId, "purchase requisition");
         entity.Status = "Approved";
         entity.UpdatedBy = userId.ToString();
         entity.UpdatedAt = DateTime.UtcNow;

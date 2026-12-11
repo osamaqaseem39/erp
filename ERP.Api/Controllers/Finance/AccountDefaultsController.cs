@@ -35,6 +35,17 @@ public class AccountDefaultsController : ERP.Api.Abstractions.ControllerBase
         return Ok(result);
     }
 
+    /// <summary>Every posting purpose with the account in force (or Missing).</summary>
+    [HttpGet("checklist")]
+    [ProducesResponseType(typeof(IEnumerable<AccountMappingChecklistItemDto>), OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> Checklist([FromQuery] DateTime? asOf = null) =>
+        Ok(await _service.GetChecklistAsync(GetTenantId(), asOf));
+
+    /// <summary>Retire one mapping row (history is kept).</summary>
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Deactivate(Guid id) =>
+        await _service.DeactivateAsync(id, GetTenantId(), GetUserId()) ? NoContent() : NotFound();
+
     [HttpGet("{purpose}")]
     [ProducesResponseType(typeof(AccountDefaultDto), OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> GetByPurpose(string purpose)

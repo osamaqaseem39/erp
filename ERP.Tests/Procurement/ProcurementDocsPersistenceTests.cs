@@ -90,7 +90,7 @@ public class ProcurementDocsPersistenceTests
         Assert.Equal(100m, loaded.SubTotal);
         Assert.Equal(10m, loaded.TaxAmount);
         Assert.Equal(110m, loaded.TotalAmount);
-        Assert.False(await svc.ApproveAsync(id, Tenant, User)); // ERP-FIX-6
+        await Assert.ThrowsAsync<ERP.Shared.Exceptions.ForbiddenException>(() => svc.ApproveAsync(id, Tenant, User)); // creator can't approve // ERP-FIX-6
         Assert.True(await svc.ApproveAsync(id, Tenant, Approver));
         Assert.Equal("Approved", (await svc.GetByIdAsync(id, Tenant))!.Status);
 

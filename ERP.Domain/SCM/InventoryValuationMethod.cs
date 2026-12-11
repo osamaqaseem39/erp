@@ -8,5 +8,4 @@ public class InventoryValuationMethod : BaseEntity
     public string MethodCode { get; set; } = string.Empty;
     public string? Description { get; set; }
     public new bool IsActive { get; set; } = true;
-    public new Guid TenantId { get; set; }
 }

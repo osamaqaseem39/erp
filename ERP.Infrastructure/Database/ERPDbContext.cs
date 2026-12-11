@@ -70,6 +70,7 @@ public class ERPDbContext : DbContext
 
     // Finance Entities
     public DbSet<Currency> Currencies { get; set; }
+    public DbSet<CompanyCurrency> CompanyCurrencies { get; set; }
     public DbSet<ExchangeRate> ExchangeRates { get; set; }
     public DbSet<ChartOfAccount> ChartOfAccounts { get; set; }
     public DbSet<Payment> Payments { get; set; }
@@ -104,6 +105,9 @@ public class ERPDbContext : DbContext
     public DbSet<TaxGroup> TaxGroups { get; set; }
     public DbSet<TaxGroupLine> TaxGroupLines { get; set; }
     public DbSet<AssetCategory> AssetCategories { get; set; }
+    public DbSet<FollowupLevel> FollowupLevels { get; set; }
+    public DbSet<CustomerFollowup> CustomerFollowups { get; set; }
+    public DbSet<JournalEntryAnalytic> JournalEntryAnalytics { get; set; }
     public DbSet<AssetDisposal> AssetDisposals { get; set; }
     public DbSet<AssetTransfer> AssetTransfers { get; set; }
     public DbSet<BankReconciliationLine> BankReconciliationLines { get; set; }
@@ -125,11 +129,14 @@ public class ERPDbContext : DbContext
     // CRM Entities
     public DbSet<Customer> Customers { get; set; }
     public DbSet<Lead> Leads { get; set; }
+    public DbSet<WhatsAppAccount> WhatsAppAccounts { get; set; }
+    public DbSet<WhatsAppMessage> WhatsAppMessages { get; set; }
     public DbSet<Opportunity> Opportunities { get; set; }
     public DbSet<Activity> Activities { get; set; }
     public DbSet<Campaign> Campaigns { get; set; }
     public DbSet<CustomerGroup> CustomerGroups { get; set; }
     public DbSet<PriceList> PriceLists { get; set; }
+    public DbSet<PriceListItem> PriceListItems { get; set; }
     public DbSet<SalesTerritory> SalesTerritories { get; set; }
     public DbSet<Salesman> Salesmen { get; set; }
     public DbSet<ReturnOrder> ReturnOrders { get; set; }
@@ -332,7 +339,7 @@ public class ERPDbContext : DbContext
             entity.Ignore(e => e.TaxId);
             entity.Ignore(e => e.Address);
             entity.Ignore(e => e.PostalCode);
-            entity.Ignore(e => e.Currency);
+            entity.Property(e => e.Currency).IsRequired().HasMaxLength(3).HasDefaultValue("USD");
         });
 
         modelBuilder.Entity<FiscalYear>(entity =>
@@ -737,6 +744,7 @@ public class ERPDbContext : DbContext
 
         modelBuilder.Entity<Department>(entity =>
         {
+            entity.ToTable("Departments", "HRM"); // live table is HRM.Departments; there is no dbo copy
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Name).IsRequired().HasMaxLength(200);
             entity.Property(e => e.Code).HasMaxLength(50);
@@ -754,6 +762,7 @@ public class ERPDbContext : DbContext
 
         modelBuilder.Entity<Benefit>(entity =>
         {
+            entity.ToTable("Benefits", "HRM"); // live table is HRM.Benefits; there is no dbo copy
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Name).IsRequired().HasMaxLength(200);
             entity.Property(e => e.Description).HasMaxLength(1000);
@@ -768,6 +777,7 @@ public class ERPDbContext : DbContext
 
         modelBuilder.Entity<EmployeeBenefitEnrollment>(entity =>
         {
+            entity.ToTable("EmployeeBenefitEnrollments", "HRM"); // live table is HRM.EmployeeBenefitEnrollments; there is no dbo copy
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Status).IsRequired().HasMaxLength(30);
             entity.Property(e => e.Reason).HasMaxLength(500);
@@ -978,6 +988,9 @@ public class ERPDbContext : DbContext
             entity.Property(e => e.AccountType).IsRequired().HasMaxLength(50);
             entity.Property(e => e.CurrencyCode).HasMaxLength(10);
             entity.Property(e => e.Remarks).HasMaxLength(500);
+            entity.Property(e => e.NormalBalance).HasMaxLength(10);
+            entity.Property(e => e.ControlType).HasMaxLength(30);
+            entity.Property(e => e.SortOrder).HasDefaultValue(0);
             
             entity.HasIndex(e => new { e.TenantId, e.AccountCode }).IsUnique();
             entity.HasIndex(e => new { e.TenantId, e.AccountType });
@@ -993,7 +1006,7 @@ public class ERPDbContext : DbContext
         {
             entity.HasKey(e => e.AccountDefaultId);
             entity.Property(e => e.Purpose).IsRequired().HasMaxLength(50);
-            entity.HasIndex(e => new { e.TenantId, e.Purpose }).IsUnique();
+            entity.HasIndex(e => new { e.TenantId, e.Purpose, e.EffectiveFrom }).IsUnique().HasFilter(null);
             entity.HasOne(e => e.Account)
                 .WithMany()
                 .HasForeignKey(e => e.AccountId)
@@ -1010,6 +1023,8 @@ public class ERPDbContext : DbContext
             entity.Property(e => e.ReceivedBy).HasMaxLength(200);
             entity.Property(e => e.InvoiceNumber).HasMaxLength(50);
             entity.Property(e => e.EntityReferenceTable).HasMaxLength(100);
+            entity.Property(e => e.IdempotencyKey).HasMaxLength(100);
+            entity.HasIndex(e => new { e.TenantId, e.IdempotencyKey }).IsUnique().HasFilter("[IdempotencyKey] IS NOT NULL");
             entity.HasIndex(e => new { e.TenantId, e.ChequeNumber });
             entity.HasIndex(e => new { e.TenantId, e.ChequeStatus });
             entity.HasIndex(e => new { e.TenantId, e.InvoiceNumber });
@@ -1044,6 +1059,31 @@ public class ERPDbContext : DbContext
             entity.HasIndex(e => new { e.TenantId, e.CostCenterCode }).IsUnique();
         });
 
+        modelBuilder.Entity<JournalEntryAnalytic>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Dimension).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Percentage).HasPrecision(9, 4);
+            entity.HasIndex(e => new { e.TenantId, e.EntryId });
+            entity.HasIndex(e => new { e.TenantId, e.Dimension, e.TargetId });
+        });
+        modelBuilder.Entity<FollowupLevel>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Action).HasMaxLength(200);
+            entity.Property(e => e.MessageTemplate).HasMaxLength(2000);
+            entity.HasIndex(e => new { e.TenantId, e.DaysOverdue });
+        });
+        modelBuilder.Entity<CustomerFollowup>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.LevelName).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.OverdueAmount).HasPrecision(18, 2);
+            entity.Property(e => e.Note).HasMaxLength(2000);
+            entity.HasIndex(e => new { e.TenantId, e.CustomerId, e.FollowupDate });
+        });
+
         // Configure FixedAsset
         modelBuilder.Entity<FixedAsset>(entity =>
         {
@@ -1053,6 +1093,9 @@ public class ERPDbContext : DbContext
             entity.Property(e => e.AssetCategory).IsRequired().HasMaxLength(100);
             entity.Property(e => e.PurchaseCost).HasPrecision(18, 2);
             entity.Property(e => e.CurrentValue).HasPrecision(18, 2);
+            entity.Property(e => e.SalvageValue).HasPrecision(18, 2);
+            entity.Property(e => e.DepreciationRate).HasPrecision(9, 4);
+            entity.Property(e => e.DepreciationMethod).HasMaxLength(30);
             entity.Property(e => e.Status).IsRequired().HasMaxLength(50);
             entity.Property(e => e.CurrencyCode).IsRequired().HasMaxLength(10);
             
@@ -1106,6 +1149,16 @@ public class ERPDbContext : DbContext
             entity.Property(e => e.CurrencyName).IsRequired().HasMaxLength(100);
             entity.Property(e => e.Iso4217).HasMaxLength(3);
             entity.Property(e => e.Symbol).HasMaxLength(10);
+        });
+
+        modelBuilder.Entity<CompanyCurrency>(entity =>
+        {
+            entity.ToTable("CompanyCurrencies", "dbo");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.CurrencyCode).IsRequired().HasMaxLength(10);
+            entity.Property(e => e.CurrencyName).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Symbol).HasMaxLength(10);
+            entity.HasIndex(e => new { e.TenantId, e.CurrencyCode }).IsUnique();
         });
 
         // Configure ExchangeRate
@@ -1815,6 +1868,31 @@ public class ERPDbContext : DbContext
 
     private static void ConfigureCrmExtendedEntities(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<WhatsAppAccount>(entity =>
+        {
+            entity.ToTable("WhatsAppAccounts");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.PhoneNumberId).HasMaxLength(64);
+            entity.Property(e => e.BusinessAccountId).HasMaxLength(64);
+            entity.Property(e => e.DisplayPhoneNumber).HasMaxLength(32);
+            entity.Property(e => e.VerifyToken).HasMaxLength(128);
+            entity.HasIndex(e => e.PhoneNumberId).IsUnique();
+            entity.HasIndex(e => e.TenantId).IsUnique();
+        });
+        modelBuilder.Entity<WhatsAppMessage>(entity =>
+        {
+            entity.ToTable("WhatsAppMessages");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Direction).HasMaxLength(8);
+            entity.Property(e => e.ContactPhone).HasMaxLength(32);
+            entity.Property(e => e.ContactName).HasMaxLength(256);
+            entity.Property(e => e.MessageType).HasMaxLength(32);
+            entity.Property(e => e.TemplateName).HasMaxLength(256);
+            entity.Property(e => e.Status).HasMaxLength(32);
+            entity.Property(e => e.WaMessageId).HasMaxLength(128);
+            entity.HasIndex(e => new { e.TenantId, e.ContactPhone, e.SentAt });
+            entity.HasIndex(e => e.WaMessageId);
+        });
         modelBuilder.Entity<CustomerGroup>(entity =>
         {
             entity.ToTable("CustomerGroups");
@@ -1825,6 +1903,16 @@ public class ERPDbContext : DbContext
         {
             entity.ToTable("PriceLists");
             entity.HasKey(e => e.Id);
+        });
+
+        modelBuilder.Entity<PriceListItem>(entity =>
+        {
+            entity.ToTable("PriceListItems");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.UnitPrice).HasPrecision(18, 4);
+            entity.Property(e => e.MinQuantity).HasPrecision(18, 4);
+            entity.Property(e => e.DiscountPercent).HasPrecision(5, 2);
+            entity.HasIndex(e => new { e.TenantId, e.PriceListId });
         });
 
         modelBuilder.Entity<SalesTerritory>(entity =>
@@ -1946,6 +2034,7 @@ public class ERPDbContext : DbContext
         {
             entity.ToTable("AccountingPeriods", "Finance");
             entity.HasKey(e => e.Id);
+            entity.Property(e => e.CloseReason).HasMaxLength(512);
             entity.HasIndex(e => new { e.TenantId, e.StartDate, e.EndDate });
         });
         modelBuilder.Entity<ChequeBook>(entity =>
@@ -2030,7 +2119,9 @@ public class ERPDbContext : DbContext
 
         modelBuilder.Entity<BudgetLine>(entity =>
         {
-            entity.ToTable("BudgetLines", "Finance");
+            // Finance.BudgetLines is the legacy BudgetHeaders design (FinanceModule_Schema.sql);
+            // this entity lives next to dbo.Budgets (see 20261203_Schema_Model_Alignment.sql).
+            entity.ToTable("BudgetLines");
             entity.HasKey(e => e.Id);
             entity.HasOne(e => e.Budget)
                 .WithMany(b => b.Lines)

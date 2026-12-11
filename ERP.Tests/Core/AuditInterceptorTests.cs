@@ -63,6 +63,28 @@ public class AuditInterceptorTests
     }
 
     [Fact]
+    public async Task SharedCurrencyEdits_AreAudited_UnderTheActorsTenant_KeyedByCode()
+    {
+        await using (var db = Signed())
+        {
+            db.Currencies.Add(new ERP.Domain.Finance.Currency { CurrencyCode = "PKR", CurrencyName = "Rupee", Symbol = "Rs" });
+            await db.SaveChangesAsync();
+        }
+        await using (var db = Signed())
+        {
+            var pkr = await db.Currencies.SingleAsync(c => c.CurrencyCode == "PKR");
+            pkr.CurrencyName = "Pakistani Rupee";
+            await db.SaveChangesAsync();
+        }
+
+        await using var read = Db();
+        var logs = await read.AuditLogs.Where(a => a.EntityName == "Currency").OrderBy(a => a.Timestamp).ToListAsync();
+        Assert.Equal(new[] { "Created", "Updated" }, logs.Select(l => l.Action));
+        Assert.All(logs, l => Assert.Equal(("PKR", Actor, Tenant), (l.EntityId, l.UserId, l.TenantId)));
+        Assert.Contains("Pakistani Rupee", logs[1].NewValues);
+    }
+
+    [Fact]
     public async Task BookkeepingOnlyUpdates_AreNotAudited()
     {
         var id = await SeedCustomerAsync();

@@ -77,18 +77,36 @@ public sealed class DocumentNumberServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task FiscalYearPolicy_CountsInItsOwnRow_WithTheSqlIncrement()
+    {
+        // This model has no fiscal years, so the period falls back to the calendar year; the counter
+        // still lives in a per-period row (finance.journal@2026) issued by the atomic UPDATE.
+        await using var db = NewDb();
+        var numbers = Service(db);
+        Assert.Equal("JV-2026-00001", await numbers.NextAsync("finance.journal"));
+        Assert.Equal("JV-2026-00002", await numbers.NextAsync("finance.journal"));
+        Assert.True(await db.Set<DocumentSequence>().AnyAsync(x => x.SequenceKey == "finance.journal@2026" && x.NextNumber == 3));
+
+        var updated = await numbers.UpdateAsync("finance.journal", new UpdateDocumentSequenceDto { Prefix = "JV", Padding = 5, ResetPolicy = "FiscalYear", NextNumber = 10 });
+        Assert.Equal("JV-2026-00010", updated.Preview);
+        Assert.Equal("JV-2026-00010", await numbers.NextAsync("finance.journal"));
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            numbers.UpdateAsync("finance.journal", new UpdateDocumentSequenceDto { Prefix = "JV", Padding = 5, ResetPolicy = "FiscalYear", NextNumber = 3 }));
+    }
+
+    [Fact]
     public async Task SettingsChangeTheFormat_ButCannotReuseIssuedNumbers()
     {
         await using var db = NewDb();
         var numbers = Service(db);
-        await numbers.NextAsync("crm.quote"); // 1 issued, next is 2
+        await numbers.NextAsync("crm.lead"); // 1 issued, next is 2 (calendar-year series; sales series reset by fiscal year)
 
         await Assert.ThrowsAsync<ValidationException>(() =>
-            numbers.UpdateAsync("crm.quote", new UpdateDocumentSequenceDto { Prefix = "QUO", Padding = 4, ResetPolicy = "Never", NextNumber = 1 }));
+            numbers.UpdateAsync("crm.lead", new UpdateDocumentSequenceDto { Prefix = "QUO", Padding = 4, ResetPolicy = "Never", NextNumber = 1 }));
 
-        var updated = await numbers.UpdateAsync("crm.quote", new UpdateDocumentSequenceDto { Prefix = "quo", Padding = 4, ResetPolicy = "Never", NextNumber = 500 });
+        var updated = await numbers.UpdateAsync("crm.lead", new UpdateDocumentSequenceDto { Prefix = "quo", Padding = 4, ResetPolicy = "Never", NextNumber = 500 });
         Assert.Equal("QUO-0500", updated.Preview);
-        Assert.Equal("QUO-0500", await numbers.NextAsync("crm.quote"));
+        Assert.Equal("QUO-0500", await numbers.NextAsync("crm.lead"));
     }
 
     [Theory]

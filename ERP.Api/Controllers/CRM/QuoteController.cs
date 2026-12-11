@@ -120,8 +120,19 @@ public class QuoteController : ERP.Api.Abstractions.ControllerBase
     {
         var ok = await _service.ApproveAsync(id, GetTenantId(), GetUserId());
         if (!ok)
-            return BadRequest(new ApiError { Status = 400, ErrorCode = ApiErrorCodes.BusinessRule, Message = "Unable to approve quote (status, tenant, or creator cannot approve)" });
+            return BadRequest(new ApiError { Status = 400, ErrorCode = ApiErrorCodes.BusinessRule, Message = "This quote can't be approved in its current status." });
         return Ok(new MessageResponse { Message = "Quote approved successfully" });
+    }
+
+    /// <summary>CRM-003: the customer accepted the quote; it can now become a sales order.</summary>
+    [HttpPost("{id}/accept")]
+    [ProducesResponseType(typeof(MessageResponse), OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> Accept(Guid id)
+    {
+        var ok = await _service.AcceptAsync(id, GetTenantId(), GetUserId());
+        if (!ok)
+            return NotFound(new ApiError { Status = 404, ErrorCode = ApiErrorCodes.NotFound, Message = "Quote not found" });
+        return Ok(new MessageResponse { Message = "Quote accepted" });
     }
 
     [HttpPost("{id}/reject")]

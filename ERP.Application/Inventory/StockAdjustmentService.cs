@@ -125,7 +125,14 @@ public class StockAdjustmentService : IStockAdjustmentService
         return await _repository.UpdateAsync(entity);
     }
 
-    public Task<bool> DeleteAsync(Guid id, Guid tenantId) => _repository.DeleteAsync(id, tenantId);
+    public async Task<bool> DeleteAsync(Guid id, Guid tenantId)
+    {
+        var entity = await _repository.GetByIdAsync(id, tenantId);
+        if (entity == null) return false;
+        if (!string.Equals(entity.Status, "Draft", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return await _repository.DeleteAsync(id, tenantId);
+    }
 
     public async Task<bool> PostAsync(Guid id, Guid tenantId, Guid userId)
     {

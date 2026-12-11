@@ -29,6 +29,11 @@ public static class ApiErrorMapper
                 Errors = v.FieldErrors?.ToDictionary(e => e.Key, e => e.Value)
                     ?? (v.Errors.Count > 0 ? new Dictionary<string, string[]> { [""] = v.Errors.ToArray() } : null),
             },
+            MissingMappingException mm => new ApiError
+            {
+                Status = mm.StatusCode, ErrorCode = mm.ErrorCode, Message = mm.Message,
+                Errors = new Dictionary<string, string[]> { ["purpose"] = [mm.Purpose] },
+            },
             ERPException erp => new ApiError { Status = erp.StatusCode, ErrorCode = erp.ErrorCode, Message = erp.Message },
             UnauthorizedAccessException => new ApiError
             {
@@ -43,12 +48,7 @@ public static class ApiErrorMapper
                 ErrorCode = ApiErrorCodes.NotImplemented,
                 Message = "This feature is not available yet.",
             },
-            DbUpdateException => new ApiError
-            {
-                Status = 409,
-                ErrorCode = ApiErrorCodes.Conflict,
-                Message = "The change conflicts with existing data, for example a duplicate code or a record that is still in use.",
-            },
+            DbUpdateException db => DatabaseError(db),
             InvalidOperationException io when IsThrownByErpCode(io) => new ApiError
             {
                 Status = 409,
@@ -66,6 +66,43 @@ public static class ApiErrorMapper
 
         error.TraceId = traceId;
         return error;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex NullColumn =
+        new(@"Cannot insert the value NULL into column '(?<col>[^']+)'", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// Database rule failures, told apart so users get a useful message: a missing required value (400, naming
+    /// only the field), a duplicate (409), or a record still in use (409). Table names are never shown.
+    /// </summary>
+    private static ApiError DatabaseError(DbUpdateException exception)
+    {
+        var text = exception.InnerException?.Message ?? exception.Message;
+        var missing = NullColumn.Match(text);
+        if (missing.Success)
+        {
+            var field = ToCamelCasePath(missing.Groups["col"].Value);
+            var column = missing.Groups["col"].Value;
+            if (column.Length > 2 && column.EndsWith("Id", StringComparison.Ordinal)) column = column[..^2];
+            var label = System.Text.RegularExpressions.Regex.Replace(column, "(?<=[a-z])(?=[A-Z])", " ");
+            return new ApiError
+            {
+                Status = 400,
+                ErrorCode = ApiErrorCodes.ValidationError,
+                Message = $"{label} is required.",
+                Errors = new Dictionary<string, string[]> { [field] = [$"{label} is required."] },
+            };
+        }
+        if (text.Contains("duplicate key", StringComparison.OrdinalIgnoreCase) || text.Contains("UNIQUE", StringComparison.Ordinal))
+            return new ApiError { Status = 409, ErrorCode = ApiErrorCodes.Conflict, Message = "A record with the same code or number already exists." };
+        if (text.Contains("REFERENCE constraint", StringComparison.OrdinalIgnoreCase) || text.Contains("FOREIGN KEY", StringComparison.OrdinalIgnoreCase))
+            return new ApiError { Status = 409, ErrorCode = ApiErrorCodes.Conflict, Message = "This record is linked to other records (it's still in use, or a selected record doesn't exist)." };
+        return new ApiError
+        {
+            Status = 409,
+            ErrorCode = ApiErrorCodes.Conflict,
+            Message = "The change conflicts with existing data, for example a duplicate code or a record that is still in use.",
+        };
     }
 
     public static ApiError ValidationError(IEnumerable<ValidationFailure> failures, string message = "Validation failed")

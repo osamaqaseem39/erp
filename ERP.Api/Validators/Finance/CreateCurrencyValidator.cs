@@ -9,7 +9,8 @@ public class CreateCurrencyValidator : BaseValidator<CreateCurrencyDto>
     {
         RuleFor(x => x.CurrencyCode)
             .NotEmpty().WithMessage("Currency code is required")
-            .MaximumLength(10).WithMessage("Currency code cannot exceed 10 characters");
+            .Must(ERP.Application.Core.CompanyProfileService.IsIsoCurrency)
+            .WithMessage("Enter a 3-letter ISO currency code, e.g. USD or PKR.");
 
         RuleFor(x => x.CurrencyName)
             .NotEmpty().WithMessage("Currency name is required")

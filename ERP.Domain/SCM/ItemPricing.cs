@@ -12,7 +12,6 @@ public class ItemPricing : BaseEntity
     public DateTime ValidFrom { get; set; }
     public DateTime? ValidTo { get; set; }
     public new bool IsActive { get; set; } = true;
-    public new Guid TenantId { get; set; }
     
     // Navigation properties
     public Item Item { get; set; } = null!;

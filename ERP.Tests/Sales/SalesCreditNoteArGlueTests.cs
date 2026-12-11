@@ -20,8 +20,8 @@ public class SalesCreditNoteArGlueTests
     private static readonly Guid Item = Guid.NewGuid();
     private static readonly Guid Warehouse = Guid.NewGuid();
 
-    private static ERPDbContext Db() => new(new DbContextOptionsBuilder<ERPDbContext>()
-        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+    private static ERPDbContext Db() => TestFiscalYears.Open(new(new DbContextOptionsBuilder<ERPDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options), Tenant);
 
     private static (SalesInvoiceService Sales, SalesCreditNoteService Credit, InvoiceService Finance, AccountingService Accounting) Services(
         ERPDbContext db, bool withGl = false, bool withStock = false)

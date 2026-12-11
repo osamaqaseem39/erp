@@ -16,7 +16,7 @@ public class BatchNumberService : IBatchNumberService
         _mapper = mapper;
     }
 
-    public async Task<IEnumerable<BatchNumberDto>> GetByItemAsync(Guid itemId, Guid tenantId)
+    public async Task<IEnumerable<BatchNumberDto>> GetByItemAsync(Guid? itemId, Guid tenantId)
     {
         var entities = await _repository.GetByItemAsync(itemId, tenantId);
         return entities.Select(_mapper.ToDto);

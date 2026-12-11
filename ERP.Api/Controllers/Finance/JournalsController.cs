@@ -32,6 +32,11 @@ public class JournalsController : ERP.Api.Abstractions.ControllerBase
     {
         var tenantId = GetTenantId();
         var userId = GetUserId();
+        if (string.IsNullOrWhiteSpace(dto.IdempotencyKey) && Request.Headers.TryGetValue("Idempotency-Key", out var idem))
+            dto.IdempotencyKey = idem.ToString();
+        var lineAccounts = (dto.OffsetLines ?? []).Concat(dto.DebitLines ?? []).Concat(dto.CreditLines ?? []).Select(l => l.AccountId);
+        var control = await _accountingService.CheckManualJournalAccountsAsync(lineAccounts, tenantId, dto.CashOrBankAccountId);
+        if (control != null) return BadRequest(new { error = control });
         var result = await _accountingService.AddJournalAsync(dto, tenantId, userId);
         if (result == Guid.Empty)
             return BadRequest(new { error = "Could not create journal." });
@@ -126,6 +131,12 @@ public class JournalsController : ERP.Api.Abstractions.ControllerBase
         return Ok(new { JournalId = result });
     }
 
+    /// <summary>Journals produced by a business document, e.g. ?table=Invoices&amp;id=…</summary>
+    [HttpGet("for-source")]
+    [ProducesResponseType(typeof(IEnumerable<JournalSourceLinkDto>), OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> ForSource([FromQuery] string table, [FromQuery] Guid id) =>
+        Ok(await _accountingService.GetJournalsForSourceAsync(table, id, GetTenantId()));
+
     [HttpPost("{id}/reverse")]
     [ProducesResponseType(OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> Reverse(Guid id, [FromBody] ReverseJournalDto dto)
@@ -133,7 +144,7 @@ public class JournalsController : ERP.Api.Abstractions.ControllerBase
         var tenantId = GetTenantId();
         var userId = GetUserId();
         var reason = dto.ReversalReason ?? dto.Reason;
-        var result = await _accountingService.ReverseJournalAsync(id, tenantId, userId, reason);
+        var result = await _accountingService.ReverseJournalAsync(id, tenantId, userId, reason, dto.Date);
         if (result == Guid.Empty)
             return BadRequest(new { error = "Cannot reverse journal." });
         return Ok(new { JournalId = result });
@@ -164,6 +175,8 @@ public class JournalsController : ERP.Api.Abstractions.ControllerBase
     {
         var tenantId = GetTenantId();
         var userId = GetUserId();
+        var control = await _accountingService.CheckManualJournalAccountsAsync([dto.AccountId], tenantId);
+        if (control != null) return BadRequest(new { error = control });
         var result = await _accountingService.AddJournalEntryAsync(dto, id, tenantId, userId);
         if (result == Guid.Empty)
             return BadRequest(new { error = "Could not add journal entry." });

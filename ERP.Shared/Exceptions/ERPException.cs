@@ -61,3 +61,24 @@ public class ConflictException : ERPException
 {
     public ConflictException(string message) : base(message, "CONFLICT", 409) { }
 }
+
+/// <summary>A posting needs a purpose (e.g. SalesRevenue) that has no account mapped for the date.</summary>
+public class MissingMappingException : ERPException
+{
+    public string Purpose { get; }
+
+    public MissingMappingException(string purpose)
+        : base($"No account is mapped for '{purpose}'. Map it under Finance > Account defaults, then try again.", "MISSING_MAPPING", 422)
+    {
+        Purpose = purpose;
+    }
+}
+
+/// <summary>The journal date falls in a closed accounting period.</summary>
+public class PeriodClosedException : ERPException
+{
+    public PeriodClosedException(string periodName, DateTime date)
+        : base($"Period {periodName} is closed; {date:yyyy-MM-dd} cannot be posted to. Reopen the period or ask an admin.", "PERIOD_CLOSED", 409)
+    {
+    }
+}

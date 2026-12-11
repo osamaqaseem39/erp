@@ -15,8 +15,8 @@ public class FinanceGapSetTests
     private static readonly Guid Customer = Guid.NewGuid();
     private static readonly Guid Vendor = Guid.NewGuid();
 
-    private static ERPDbContext Db() => new(new DbContextOptionsBuilder<ERPDbContext>()
-        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+    private static ERPDbContext Db() => TestFiscalYears.Open(new(new DbContextOptionsBuilder<ERPDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options), Tenant);
 
     [Fact]
     public async Task AddInvoice_PersistsSourceSalesInvoiceId_AndIssuedStatus()

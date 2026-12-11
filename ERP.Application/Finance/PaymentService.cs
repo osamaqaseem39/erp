@@ -11,12 +11,17 @@ public class PaymentService : IPaymentService
     private readonly IPaymentRepository _repository;
     private readonly IInvoiceRepository _invoiceRepository;
     private readonly ERPDbContext? _db;
+    private readonly IDocumentPostingService? _posting;
+    private readonly ERP.Infrastructure.Numbering.IDocumentNumberService? _numbers;
 
-    public PaymentService(IPaymentRepository repository, IInvoiceRepository invoiceRepository, ERPDbContext? db = null)
+    public PaymentService(IPaymentRepository repository, IInvoiceRepository invoiceRepository, ERPDbContext? db = null, IDocumentPostingService? posting = null,
+        ERP.Infrastructure.Numbering.IDocumentNumberService? numbers = null)
     {
+        _numbers = numbers;
         _repository = repository;
         _invoiceRepository = invoiceRepository;
         _db = db;
+        _posting = posting;
     }
 
     public async Task<PaymentDto?> GetByIdAsync(Guid id)
@@ -40,14 +45,21 @@ public class PaymentService : IPaymentService
         return (await _repository.GetAllAsync(tenantId)).Select(MapToDto);
     }
 
-    public async Task<Guid> CreateAsync(CreatePaymentDto dto)
+    // The payment, its application to the invoice/bill and its ledger journal are saved together.
+    public Task<Guid> CreateAsync(CreatePaymentDto dto) =>
+        ERP.Application.Common.LedgerTransaction.RunAsync(_db, () => CreateCoreAsync(dto), id => id != Guid.Empty);
+
+    private async Task<Guid> CreateCoreAsync(CreatePaymentDto dto)
     {
         if (dto.TenantId == Guid.Empty) return Guid.Empty;
 
         var entity = MapToEntity(dto);
         if (entity.Id == Guid.Empty) entity.Id = Guid.NewGuid();
+        // NUM-001: payment numbers come from the payment series (PAY-2627-00001).
         if (string.IsNullOrWhiteSpace(entity.PaymentNumber))
-            entity.PaymentNumber = $"PAY-{DateTime.UtcNow:yyyyMMdd}-{entity.Id:N}"[..20].ToUpperInvariant();
+            entity.PaymentNumber = _numbers != null
+                ? await _numbers.NextAsync("finance.payment")
+                : $"PAY-{DateTime.UtcNow:yyyyMMdd}-{entity.Id:N}"[..20].ToUpperInvariant();
 
         var id = await _repository.CreateAsync(entity);
         if (id == Guid.Empty) return Guid.Empty;
@@ -71,6 +83,10 @@ public class PaymentService : IPaymentService
             }, dto.TenantId, Guid.TryParse(dto.CreatedBy, out var uid) ? uid : Guid.Empty);
         }
 
+        // A payment saved as completed posts now, in the same transaction: if the ledger refuses
+        // (no mapping, closed period) the payment is not saved either.
+        if (_posting != null && (entity.Status is "Completed" or "Reconciled"))
+            await _posting.PostPaymentAsync(id, dto.TenantId, Guid.TryParse(dto.CreatedBy, out var pu) ? pu : Guid.Empty);
         return id;
     }
 
@@ -146,12 +162,16 @@ public class PaymentService : IPaymentService
     public async Task<Guid> UpdatePaymentAsync(UpdatePaymentDto dto, Guid tenantId, Guid userId)
         => await UpdateAsync(dto, tenantId, userId) ? (dto.PaymentId ?? dto.Id) : Guid.Empty;
 
-    public async Task<bool> ProcessPaymentAsync(Guid paymentId, Guid tenantId, Guid userId)
+    public Task<bool> ProcessPaymentAsync(Guid paymentId, Guid tenantId, Guid userId) =>
+        ERP.Application.Common.LedgerTransaction.RunAsync(_db, () => ProcessCoreAsync(paymentId, tenantId, userId), ok => ok);
+
+    private async Task<bool> ProcessCoreAsync(Guid paymentId, Guid tenantId, Guid userId)
     {
         if (tenantId == Guid.Empty) return false;
         var entity = await _repository.GetByIdAsync(paymentId, tenantId);
         if (entity == null) return false;
 
+        if (_posting != null) await _posting.PostPaymentAsync(entity.Id, tenantId, userId);
         entity.Status = "Completed";
         entity.ProcessedDate = DateTime.UtcNow;
         entity.ProcessedAt = DateTime.UtcNow;
@@ -259,6 +279,8 @@ public class PaymentService : IPaymentService
         if (string.Equals(payment.Status, "Voided", StringComparison.OrdinalIgnoreCase))
             return false;
 
+        if (_posting != null)
+            await _posting.ReverseAsync(DocumentPostingService.Payments, payment.Id, tenantId, userId, $"Payment {payment.PaymentNumber} voided");
         if (payment.RelatedInvoiceId.HasValue && payment.RelatedInvoiceId != Guid.Empty && payment.Amount > 0)
         {
             var ok = await _invoiceRepository.UnapplyPaymentAsync(

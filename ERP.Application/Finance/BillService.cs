@@ -12,12 +12,14 @@ public class BillService : IBillService
     private readonly IBillRepository _repository;
     private readonly IPaymentService? _payments;
     private readonly ERPDbContext? _db;
+    private readonly IDocumentPostingService? _posting;
 
-    public BillService(IBillRepository repository, IPaymentService? payments = null, ERPDbContext? db = null)
+    public BillService(IBillRepository repository, IPaymentService? payments = null, ERPDbContext? db = null, IDocumentPostingService? posting = null)
     {
         _repository = repository;
         _payments = payments;
         _db = db;
+        _posting = posting;
     }
 
     public async Task<BillDto?> GetByIdAsync(Guid id, Guid tenantId)
@@ -59,7 +61,18 @@ public class BillService : IBillService
         return dtos;
     }
 
-    public async Task<BillDto> CreateAsync(CreateBillDto dto, Guid tenantId, Guid userId)
+    // A bill created as issued (e.g. from an approved purchase invoice) posts to the ledger in the
+    // same transaction; if the ledger refuses (mapping, period), the bill is not saved either.
+    public Task<BillDto> CreateAsync(CreateBillDto dto, Guid tenantId, Guid userId) =>
+        ERP.Application.Common.LedgerTransaction.RunAsync(_db, async () =>
+        {
+            var bill = await CreateCoreAsync(dto, tenantId, userId);
+            if (_posting != null && !string.Equals(bill.Status, "Draft", StringComparison.OrdinalIgnoreCase))
+                await _posting.PostBillAsync(bill.Id, tenantId, userId);
+            return bill;
+        });
+
+    private async Task<BillDto> CreateCoreAsync(CreateBillDto dto, Guid tenantId, Guid userId)
     {
         if (tenantId == Guid.Empty)
             throw new InvalidOperationException("Tenant is required.");
@@ -151,7 +164,15 @@ public class BillService : IBillService
     public async Task<IEnumerable<BillDto>> GetByDateRangeAsync(DateTime startDate, DateTime endDate, Guid tenantId) =>
         await GetAllAsync(tenantId, fromDate: startDate, toDate: endDate);
 
-    public async Task<BillDto> ApproveAsync(Guid id, Guid tenantId, Guid userId)
+    public Task<BillDto> ApproveAsync(Guid id, Guid tenantId, Guid userId) =>
+        ERP.Application.Common.LedgerTransaction.RunAsync(_db, async () =>
+        {
+            var bill = await ApproveCoreAsync(id, tenantId, userId);
+            if (_posting != null) await _posting.PostBillAsync(bill.Id, tenantId, userId);
+            return bill;
+        });
+
+    private async Task<BillDto> ApproveCoreAsync(Guid id, Guid tenantId, Guid userId)
     {
         if (tenantId == Guid.Empty) throw new InvalidOperationException("Tenant is required.");
         var entity = await _repository.GetByIdAsync(id);
@@ -247,6 +268,8 @@ public class BillService : IBillService
         if (applied > 0.01m)
             throw new InvalidOperationException("Void applied payments before voiding the bill");
 
+        if (_posting != null)
+            await _posting.ReverseAsync(DocumentPostingService.Bills, entity.BillId != Guid.Empty ? entity.BillId : entity.Id, tenantId, userId, $"Bill {entity.BillNumber} voided");
         entity.Status = "Cancelled";
         entity.Balance = 0;
         entity.IsLocked = true;

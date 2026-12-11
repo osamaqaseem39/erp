@@ -140,10 +140,12 @@ public class CoreMasterService : ICoreMasterService
     {
         if (dto.CityId.HasValue && dto.CityId.Value != Guid.Empty)
             _ = await _repo.GetCityAsync(dto.CityId.Value, tenantId) ?? throw new NotFoundException("City not found.");
+        var code = Require(dto.Code, "Code").ToUpperInvariant();
+        await EnsureBranchCodeFreeAsync(code, tenantId, null);
         var entity = new Branch
         {
             TenantId = tenantId,
-            Code = Require(dto.Code, "Code").ToUpperInvariant(),
+            Code = code,
             Name = Require(dto.Name, "Name"),
             Address = dto.Address?.Trim(),
             CityId = dto.CityId,
@@ -156,7 +158,12 @@ public class CoreMasterService : ICoreMasterService
     public async Task<BranchDto> UpdateBranchAsync(Guid id, UpdateBranchDto dto, Guid tenantId, Guid userId)
     {
         var entity = await _repo.GetBranchAsync(id, tenantId) ?? throw new NotFoundException("Branch not found.");
-        if (!string.IsNullOrWhiteSpace(dto.Code)) entity.Code = dto.Code.Trim().ToUpperInvariant();
+        if (!string.IsNullOrWhiteSpace(dto.Code))
+        {
+            var code = dto.Code.Trim().ToUpperInvariant();
+            await EnsureBranchCodeFreeAsync(code, tenantId, id);
+            entity.Code = code;
+        }
         if (!string.IsNullOrWhiteSpace(dto.Name)) entity.Name = dto.Name.Trim();
         if (dto.Address != null) entity.Address = dto.Address.Trim();
         if (dto.CityId.HasValue) entity.CityId = dto.CityId;
@@ -164,6 +171,14 @@ public class CoreMasterService : ICoreMasterService
         entity.UpdatedBy = userId.ToString();
         await _repo.UpdateBranchAsync(entity);
         return MapBranch(entity);
+    }
+
+    /// <summary>QA ORG-007: a reused code got the generic "someone else changed this record" conflict.</summary>
+    private async Task EnsureBranchCodeFreeAsync(string code, Guid tenantId, Guid? selfId)
+    {
+        var taken = (await _repo.ListBranchesAsync(tenantId))
+            .Any(b => b.Id != selfId && string.Equals(b.Code, code, StringComparison.OrdinalIgnoreCase));
+        if (taken) throw ValidationException.ForField("code", $"A branch with code {code} already exists. Choose a different code.");
     }
 
     public async Task DeleteBranchAsync(Guid id, Guid tenantId, Guid userId)
@@ -185,7 +200,7 @@ public class CoreMasterService : ICoreMasterService
 
     public async Task<PaymentTermDto> CreatePaymentTermAsync(CreatePaymentTermDto dto, Guid tenantId, Guid userId)
     {
-        if (dto.Days < 0) throw new ValidationException("Days must be >= 0.", new List<string> { "Days" });
+        if (dto.Days < 0) throw ValidationException.ForField("days", "Days can't be negative. Use 0 for due on receipt.");
         var entity = new PaymentTerm
         {
             TenantId = tenantId,
@@ -204,7 +219,7 @@ public class CoreMasterService : ICoreMasterService
         if (!string.IsNullOrWhiteSpace(dto.Name)) entity.Name = dto.Name.Trim();
         if (dto.Days.HasValue)
         {
-            if (dto.Days.Value < 0) throw new ValidationException("Days must be >= 0.", new List<string> { "Days" });
+            if (dto.Days.Value < 0) throw ValidationException.ForField("days", "Days can't be negative. Use 0 for due on receipt.");
             entity.Days = dto.Days.Value;
         }
         if (dto.Description != null) entity.Description = dto.Description.Trim();

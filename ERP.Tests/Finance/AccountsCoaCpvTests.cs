@@ -12,8 +12,8 @@ public class AccountsCoaCpvTests
     private static readonly Guid Creator = Guid.NewGuid();
     private static readonly Guid Approver = Guid.NewGuid();
 
-    private static ERPDbContext Db() => new(new DbContextOptionsBuilder<ERPDbContext>()
-        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+    private static ERPDbContext Db() => TestFiscalYears.Open(new(new DbContextOptionsBuilder<ERPDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options), Tenant);
 
     private static AccountingService Svc(ERPDbContext db) =>
         new(new ApplicationJournalRepositoryAdapter(db), new ApplicationChartOfAccountRepositoryAdapter(db));
@@ -77,10 +77,11 @@ public class AccountsCoaCpvTests
     {
         await using var db = Db();
         var svc = Svc(db);
-        Assert.Equal(5, await svc.SeedDefaultChartOfAccountsAsync(Tenant, Creator));
+        Assert.True(await svc.SeedDefaultChartOfAccountsAsync(Tenant, Creator) > 40);
         Assert.Equal(0, await svc.SeedDefaultChartOfAccountsAsync(Tenant, Creator));
+        // Assets, Liabilities, Equity, Income, Cost of sales, Operating expenses
         var l1 = (await svc.GetAllChartOfAccountsAsync(Tenant, level: 1)).ToList();
-        Assert.Equal(5, l1.Count);
+        Assert.Equal(6, l1.Count);
     }
 
     [Fact]
@@ -220,7 +221,7 @@ public class AccountsCoaCpvTests
     }
 
     [Fact]
-    public async Task Unpost_Returns_To_Draft()
+    public async Task Unpost_Is_Refused_For_Posted_Journals()
     {
         await using var db = Db();
         var svc = Svc(db);
@@ -251,11 +252,11 @@ public class AccountsCoaCpvTests
         Assert.Equal(id, await svc.PostJournalAsync(id, Tenant, Approver, allowPostWithoutApprove: false));
         Assert.Equal("Posted", (await svc.GetJournalByIdAsync(id, Tenant))!.Status);
 
-        Assert.Equal(id, await svc.UnpostJournalAsync(id, Tenant, Approver));
-        var unposted = await svc.GetJournalByIdAsync(id, Tenant);
-        Assert.Equal("Draft", unposted!.Status);
-        Assert.False(unposted.IsLocked);
-        Assert.Null(unposted.PostedAt);
+        var ex = await Assert.ThrowsAsync<ERP.Shared.Exceptions.ValidationException>(() => svc.UnpostJournalAsync(id, Tenant, Approver));
+        Assert.Contains("Reverse it instead", ex.Message);
+        var still = await svc.GetJournalByIdAsync(id, Tenant);
+        Assert.Equal("Posted", still!.Status);
+        Assert.True(still.IsLocked);
     }
 
     [Fact]

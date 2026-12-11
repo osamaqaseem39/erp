@@ -26,6 +26,12 @@ public class BatchNumberController : ERP.Api.Abstractions.ControllerBase
         _logger = logger;
     }
 
+    /// <summary>All active records for the tenant, optionally for one item.</summary>
+    [HttpGet]
+    [ProducesResponseType(typeof(IEnumerable<BatchNumberDto>), OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> List([FromQuery] Guid? itemId = null)
+        => Ok(await _service.GetByItemAsync(itemId, GetTenantId()));
+
     [HttpGet("item/{itemId}")]
     [ProducesResponseType(typeof(IEnumerable<BatchNumberDto>), OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> GetByItem(Guid itemId)

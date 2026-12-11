@@ -38,6 +38,20 @@ public sealed class TenantGuardInterceptor : SaveChangesInterceptor
         return base.SavingChangesAsync(eventData, result, cancellationToken);
     }
 
+    /// <summary>
+    /// New rows in the caller's own tenant that leave CompanyId empty get the caller's company
+    /// (many forms don't send it, and several tables require it). Rows for another tenant are left alone.
+    /// </summary>
+    private void StampCompany(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<BaseEntity> entry, Guid tenantId)
+    {
+        if (_request.CompanyId is not Guid companyId || entry.Entity.TenantId != tenantId) return;
+        var property = entry.Metadata.FindProperty("CompanyId");
+        if (property == null || (property.ClrType != typeof(Guid) && property.ClrType != typeof(Guid?))) return;
+        var current = entry.Property("CompanyId").CurrentValue;
+        if (current is null || (current is Guid g && g == Guid.Empty))
+            entry.Property("CompanyId").CurrentValue = companyId;
+    }
+
     private void Guard(DbContext? context)
     {
         if (context is null || _request.TenantId is not Guid tenantId || tenantId == Guid.Empty) return;
@@ -51,8 +65,10 @@ public sealed class TenantGuardInterceptor : SaveChangesInterceptor
             if (entry.State == EntityState.Added && entry.Entity.TenantId == Guid.Empty)
             {
                 entry.Entity.TenantId = tenantId;
+                StampCompany(entry, tenantId);
                 continue;
             }
+            if (entry.State == EntityState.Added) StampCompany(entry, tenantId);
 
             // For updates, check the tenant the row had when it was loaded, not a value the caller may have changed.
             var owner = entry.State == EntityState.Added ? entry.Entity.TenantId : (Guid)entry.Property(nameof(BaseEntity.TenantId)).OriginalValue!;

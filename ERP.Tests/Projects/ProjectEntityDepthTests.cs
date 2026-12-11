@@ -119,7 +119,8 @@ public class ProjectEntityDepthTests
         Assert.Equal(50m, created.Lines[0].HourlyRate);
 
         await timesheets.SubmitAsync(created.Id, Tenant, User);
-        await timesheets.ApproveAsync(created.Id, Tenant, User);
+        // ERP-FIX-6: approver must differ from creator
+        await timesheets.ApproveAsync(created.Id, Tenant, Guid.NewGuid());
 
         var project = await db.Projects.AsNoTracking().FirstAsync(p => p.Id == projectId);
         Assert.Equal(200m, project.ActualCost);

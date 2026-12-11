@@ -155,8 +155,7 @@ public class StockTransferService : IStockTransferService
         if (entity == null) return false;
         if (!DocumentWorkflow.CanTransition(entity.Status, "InTransit", Transitions))
             return false;
-        if (DocumentWorkflow.IsSameActor(entity.CreatedBy, userId))
-            return false;
+        DocumentWorkflow.EnsureNotSameActor(entity.CreatedBy, userId, "stock transfer");
         var details = entity.StockTransferDetails?.ToList() ?? [];
         if (details.Count == 0) return false;
 

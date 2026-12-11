@@ -9,13 +9,19 @@ public class InvoiceService : IInvoiceService
 {
     private readonly ERP.Application.Interfaces.Finance.IInvoiceRepository _repository;
     private readonly IInvoiceDeliveryNotifier _deliveryNotifier;
+    private readonly ITaxTransactionService? _taxTransactions;
+    private readonly IDocumentPostingService? _posting;
 
     public InvoiceService(
         ERP.Application.Interfaces.Finance.IInvoiceRepository repository,
-        IInvoiceDeliveryNotifier? deliveryNotifier = null)
+        IInvoiceDeliveryNotifier? deliveryNotifier = null,
+        ITaxTransactionService? taxTransactions = null,
+        IDocumentPostingService? posting = null)
     {
         _repository = repository;
         _deliveryNotifier = deliveryNotifier ?? new NullInvoiceDeliveryNotifier();
+        _taxTransactions = taxTransactions;
+        _posting = posting;
     }
 
     public async Task<Guid> AddInvoiceAsync(InvoiceCreateDto dto, Guid tenantId, Guid userId)
@@ -42,8 +48,27 @@ public class InvoiceService : IInvoiceService
 
     public async Task<Guid> PostInvoiceAsync(Guid invoiceId, Guid tenantId, Guid postedBy)
     {
+        // Ledger first: a missing mapping or closed period stops the post before the status changes.
+        if (_posting != null) await _posting.PostInvoiceAsync(invoiceId, tenantId, postedBy);
         var success = await _repository.PostInvoiceAsync(invoiceId, tenantId, postedBy);
-        return success ? invoiceId : Guid.Empty;
+        if (!success) return Guid.Empty;
+
+        if (_taxTransactions != null)
+        {
+            var invoice = await _repository.GetByIdAsync(invoiceId, tenantId);
+            if (invoice != null)
+            {
+                var tax = invoice.TaxTotal;
+                var taxable = invoice.SubTotal != 0
+                    ? invoice.SubTotal
+                    : Math.Max(0, invoice.TotalAmount - tax);
+                await _taxTransactions.RecordDocumentTaxAsync(
+                    tenantId, "Invoices", invoice.InvoiceId != Guid.Empty ? invoice.InvoiceId : invoice.Id,
+                    tax, taxable, userId: postedBy);
+            }
+        }
+
+        return invoiceId;
     }
 
     public async Task<bool> VoidInvoiceAsync(Guid invoiceId, VoidInvoiceDto dto, Guid tenantId, Guid userId)
@@ -59,6 +84,8 @@ public class InvoiceService : IInvoiceService
         var applied = Math.Round(invoice.TotalAmount - invoice.Balance, 2);
         if (applied > 0.01m) return false;
 
+        if (_posting != null)
+            await _posting.ReverseAsync(DocumentPostingService.Invoices, invoice.InvoiceId != Guid.Empty ? invoice.InvoiceId : invoice.Id, tenantId, userId, $"Invoice {invoice.InvoiceNumber} voided");
         invoice.Status = "Cancelled";
         invoice.Balance = 0;
         invoice.IsLocked = true;
@@ -267,8 +294,26 @@ public class InvoiceService : IInvoiceService
 
     public async Task<Guid> PostBillAsync(Guid billId, Guid tenantId, Guid postedBy)
     {
+        if (_posting != null) await _posting.PostBillAsync(billId, tenantId, postedBy);
         var ok = await _repository.PostBillAsync(billId, tenantId, postedBy);
-        return ok ? billId : Guid.Empty;
+        if (!ok) return Guid.Empty;
+
+        if (_taxTransactions != null)
+        {
+            var bill = await _repository.GetBillByIdAsync(billId, tenantId);
+            if (bill != null)
+            {
+                var tax = bill.TaxTotal != 0 ? bill.TaxTotal : bill.TaxAmount;
+                var taxable = bill.SubTotal != 0
+                    ? bill.SubTotal
+                    : Math.Max(0, bill.TotalAmount - tax);
+                await _taxTransactions.RecordDocumentTaxAsync(
+                    tenantId, "Bills", bill.BillId != Guid.Empty ? bill.BillId : bill.Id,
+                    tax, taxable, userId: postedBy);
+            }
+        }
+
+        return billId;
     }
 
     public async Task<BillDto?> GetBillByIdAsync(Guid billId, Guid tenantId)

@@ -1,3 +1,4 @@
+using ERP.Application.Common;
 using ERP.Application.Interfaces.Finance;
 using ERP.Domain.Finance;
 using ERP.Infrastructure.Database;
@@ -61,13 +62,25 @@ public interface IFinanceGapService
 
 public class FinanceGapService : IFinanceGapService
 {
+    private static readonly IReadOnlyDictionary<string, IReadOnlyCollection<string>> DraftToPosted =
+        new Dictionary<string, IReadOnlyCollection<string>>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Draft"] = ["Posted"],
+            ["Posted"] = Array.Empty<string>()
+        };
+
     private readonly ERPDbContext _db;
     private readonly IAccountingService? _accounting;
+    private readonly ITaxTransactionService? _taxTransactions;
 
-    public FinanceGapService(ERPDbContext db, IAccountingService? accounting = null)
+    public FinanceGapService(
+        ERPDbContext db,
+        IAccountingService? accounting = null,
+        ITaxTransactionService? taxTransactions = null)
     {
         _db = db;
         _accounting = accounting;
+        _taxTransactions = taxTransactions;
     }
 
     public async Task<BudgetLineDto> AddBudgetLineAsync(CreateBudgetLineDto dto, Guid tenantId, Guid userId)
@@ -309,7 +322,7 @@ public class FinanceGapService : IFinanceGapService
         RequireTenant(tenantId);
         var entity = await _db.FundTransfers.FirstOrDefaultAsync(f => f.Id == id && f.TenantId == tenantId)
             ?? throw new NotFoundException("Fund transfer not found.");
-        if (!string.Equals(entity.Status, "Draft", StringComparison.OrdinalIgnoreCase))
+        if (!DocumentWorkflow.CanTransition(entity.Status, "Posted", DraftToPosted))
             throw new InvalidOperationException("Only Draft fund transfers can be posted.");
         if (entity.Amount <= 0)
             throw new ValidationException("Fund transfer amount must be positive.");
@@ -423,16 +436,16 @@ public class FinanceGapService : IFinanceGapService
         var entity = await _db.CreditMemos.Include(c => c.Lines)
             .FirstOrDefaultAsync(c => c.Id == id && c.TenantId == tenantId)
             ?? throw new NotFoundException("Credit memo not found.");
-        if (!string.Equals(entity.Status, "Draft", StringComparison.OrdinalIgnoreCase))
+        if (!DocumentWorkflow.CanTransition(entity.Status, "Posted", DraftToPosted))
             throw new InvalidOperationException("Only Draft credit memos can be posted.");
         if (entity.Lines.Count == 0 || entity.TotalAmount <= 0)
             throw new ValidationException("Credit memo must have lines and a positive total.");
         if (_accounting == null)
             throw new InvalidOperationException("Accounting service is required to post credit memos.");
 
-        var arId = await ResolvePurposeAccountAsync(AccountPurposes.AccountsReceivable, tenantId);
+        var arId = await ResolvePurposeAccountAsync(AccountPurposes.AccountsReceivable, tenantId, entity.MemoDate == default ? null : entity.MemoDate);
         if (arId == Guid.Empty)
-            throw new ValidationException("Account default AccountsReceivable is required to post credit memos.");
+            throw new MissingMappingException(AccountPurposes.AccountsReceivable);
 
         var journalId = await _accounting.AddJournalAsync(new JournalCreateDto
         {
@@ -450,7 +463,7 @@ public class FinanceGapService : IFinanceGapService
         {
             var accountId = line.AccountId is { } a && a != Guid.Empty
                 ? a
-                : await ResolvePurposeAccountAsync(AccountPurposes.SalesReturns, tenantId);
+                : await ResolvePurposeAccountAsync(AccountPurposes.SalesReturns, tenantId, entity.MemoDate == default ? null : entity.MemoDate);
             if (accountId == Guid.Empty)
                 throw new ValidationException("Each credit memo line needs AccountId or SalesReturns default.");
             var amount = line.Amount + line.TaxAmount;
@@ -481,6 +494,19 @@ public class FinanceGapService : IFinanceGapService
         entity.UpdatedBy = userId.ToString();
         entity.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+
+        if (_taxTransactions != null)
+        {
+            var tax = entity.TaxTotal != 0
+                ? entity.TaxTotal
+                : entity.Lines.Sum(l => l.TaxAmount);
+            var taxable = entity.SubTotal != 0
+                ? entity.SubTotal
+                : Math.Max(0, entity.TotalAmount - tax);
+            await _taxTransactions.RecordDocumentTaxAsync(
+                tenantId, "CreditMemos", entity.Id, tax, taxable, userId: userId);
+        }
+
         return MapCreditMemo(entity);
     }
 
@@ -546,16 +572,16 @@ public class FinanceGapService : IFinanceGapService
         var entity = await _db.DebitMemos.Include(c => c.Lines)
             .FirstOrDefaultAsync(c => c.Id == id && c.TenantId == tenantId)
             ?? throw new NotFoundException("Debit memo not found.");
-        if (!string.Equals(entity.Status, "Draft", StringComparison.OrdinalIgnoreCase))
+        if (!DocumentWorkflow.CanTransition(entity.Status, "Posted", DraftToPosted))
             throw new InvalidOperationException("Only Draft debit memos can be posted.");
         if (entity.Lines.Count == 0 || entity.TotalAmount <= 0)
             throw new ValidationException("Debit memo must have lines and a positive total.");
         if (_accounting == null)
             throw new InvalidOperationException("Accounting service is required to post debit memos.");
 
-        var apId = await ResolvePurposeAccountAsync(AccountPurposes.AccountsPayable, tenantId);
+        var apId = await ResolvePurposeAccountAsync(AccountPurposes.AccountsPayable, tenantId, entity.MemoDate == default ? null : entity.MemoDate);
         if (apId == Guid.Empty)
-            throw new ValidationException("Account default AccountsPayable is required to post debit memos.");
+            throw new MissingMappingException(AccountPurposes.AccountsPayable);
 
         var journalId = await _accounting.AddJournalAsync(new JournalCreateDto
         {
@@ -581,7 +607,7 @@ public class FinanceGapService : IFinanceGapService
         {
             var accountId = line.AccountId is { } a && a != Guid.Empty
                 ? a
-                : await ResolvePurposeAccountAsync(AccountPurposes.PurchaseReturns, tenantId);
+                : await ResolvePurposeAccountAsync(AccountPurposes.PurchaseReturns, tenantId, entity.MemoDate == default ? null : entity.MemoDate);
             if (accountId == Guid.Empty)
                 throw new ValidationException("Each debit memo line needs AccountId or PurchaseReturns default.");
             var amount = line.Amount + line.TaxAmount;
@@ -604,6 +630,19 @@ public class FinanceGapService : IFinanceGapService
         entity.UpdatedBy = userId.ToString();
         entity.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+
+        if (_taxTransactions != null)
+        {
+            var tax = entity.TaxTotal != 0
+                ? entity.TaxTotal
+                : entity.Lines.Sum(l => l.TaxAmount);
+            var taxable = entity.SubTotal != 0
+                ? entity.SubTotal
+                : Math.Max(0, entity.TotalAmount - tax);
+            await _taxTransactions.RecordDocumentTaxAsync(
+                tenantId, "DebitMemos", entity.Id, tax, taxable, userId: userId);
+        }
+
         return MapDebitMemo(entity);
     }
 
@@ -704,17 +743,23 @@ public class FinanceGapService : IFinanceGapService
         {
             var adv = await _db.CustomerAdvances.FirstOrDefaultAsync(a => a.Id == dto.CustomerAdvanceId && a.TenantId == tenantId)
                 ?? throw new NotFoundException("Customer advance not found.");
+            if (string.Equals(adv.Status, "FullyApplied", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(adv.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Cannot apply advance in status '{adv.Status}'.");
             if (dto.AppliedAmount > adv.Balance) throw new ValidationException("Applied amount exceeds advance balance.");
             adv.Balance -= dto.AppliedAmount;
-            if (adv.Balance <= 0) adv.Status = "FullyApplied";
+            adv.Status = adv.Balance <= 0 ? "FullyApplied" : "PartiallyApplied";
         }
         else
         {
             var adv = await _db.VendorAdvances.FirstOrDefaultAsync(a => a.Id == dto.VendorAdvanceId && a.TenantId == tenantId)
                 ?? throw new NotFoundException("Vendor advance not found.");
+            if (string.Equals(adv.Status, "FullyApplied", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(adv.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Cannot apply advance in status '{adv.Status}'.");
             if (dto.AppliedAmount > adv.Balance) throw new ValidationException("Applied amount exceeds advance balance.");
             adv.Balance -= dto.AppliedAmount;
-            if (adv.Balance <= 0) adv.Status = "FullyApplied";
+            adv.Status = adv.Balance <= 0 ? "FullyApplied" : "PartiallyApplied";
         }
 
         if (hasInv)
@@ -1069,14 +1114,10 @@ public class FinanceGapService : IFinanceGapService
         return row == null ? null : MapIcTransaction(row);
     }
 
-    private async Task<Guid> ResolvePurposeAccountAsync(string purpose, Guid tenantId)
+    private async Task<Guid> ResolvePurposeAccountAsync(string purpose, Guid tenantId, DateTime? asOf = null)
     {
         if (tenantId == Guid.Empty) return Guid.Empty;
-        var mapped = await _db.AccountDefaults.AsNoTracking()
-            .FirstOrDefaultAsync(d =>
-                d.Purpose == purpose
-                && d.IsActive
-                && d.TenantId == tenantId);
+        var mapped = await _db.AccountDefaults.AsNoTracking().InForce(purpose, tenantId, asOf).FirstOrDefaultAsync();
         return mapped?.AccountId ?? Guid.Empty;
     }
 

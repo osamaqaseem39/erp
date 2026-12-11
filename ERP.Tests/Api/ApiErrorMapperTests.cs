@@ -83,6 +83,19 @@ public class ApiErrorMapperTests
     }
 
     [Fact]
+    public void DbUpdateException_MissingRequiredColumn_Is400NamingTheField()
+    {
+        // INV-001: a NOT NULL failure used to read "someone else changed this record".
+        var inner = new Exception("Cannot insert the value NULL into column 'CompanyId', table 'erpnew.dbo.ItemCategories'; column does not allow nulls. INSERT fails.");
+        var error = ApiErrorMapper.Map(new DbUpdateException("An error occurred while saving the entity changes.", inner));
+
+        Assert.Equal(400, error.Status);
+        Assert.Equal("Company is required.", error.Message);
+        Assert.Contains("companyId", error.Errors!.Keys);
+        Assert.DoesNotContain("ItemCategories", error.Message);
+    }
+
+    [Fact]
     public void InvalidOperationException_FromErpCode_IsABusinessRule()
     {
         var error = ApiErrorMapper.Map(Capture(() => throw new InvalidOperationException("System roles cannot be deleted.")));

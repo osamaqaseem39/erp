@@ -132,8 +132,7 @@ public class PurchaseInvoiceService : IPurchaseInvoiceService
         if (!DocumentWorkflow.CanTransition(entity.Status, "Approved", Transitions))
             return false;
         // ERP-FIX-6: creator cannot final-approve
-        if (DocumentWorkflow.IsSameActor(entity.CreatedBy, userId))
-            return false;
+        DocumentWorkflow.EnsureNotSameActor(entity.CreatedBy, userId, "purchase invoice");
 
         await EnforceThreeWayMatchAsync(entity, tenantId);
 

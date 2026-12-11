@@ -12,6 +12,8 @@ public interface ICompanyProfileService
     Task<CompanyProfileDto> GetAsync(Guid companyId, Guid tenantId);
     Task<CompanyProfileDto> UpdateAsync(Guid companyId, Guid tenantId, UpdateCompanyProfileDto dto);
     Task<TenantContextDto> GetTenantContextAsync(Guid? companyId, Guid tenantId);
+    /// <summary>Make <paramref name="currencyCode"/> the company's (base) currency.</summary>
+    Task SetCurrencyAsync(Guid companyId, Guid tenantId, string currencyCode);
 }
 
 public class CompanyProfileService : ICompanyProfileService
@@ -21,6 +23,9 @@ public class CompanyProfileService : ICompanyProfileService
         .Where(c => c != null)
         .Select(c => c!)
         .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>True for a real ISO 4217 code such as USD or PKR.</summary>
+    public static bool IsIsoCurrency(string? code) => !string.IsNullOrWhiteSpace(code) && IsoCurrencies.Contains(code.Trim());
 
     private readonly ICompanyRepository _companies;
     private readonly ICoreSettingsService _settings;
@@ -81,6 +86,17 @@ public class CompanyProfileService : ICompanyProfileService
             }
         }
         return context;
+    }
+
+    public async Task SetCurrencyAsync(Guid companyId, Guid tenantId, string currencyCode)
+    {
+        var code = (currencyCode ?? string.Empty).Trim().ToUpperInvariant();
+        if (!IsoCurrencies.Contains(code)) throw new ValidationException("Choose a valid ISO currency code, e.g. USD or PKR.");
+        var company = await LoadAsync(companyId, tenantId);
+        if (string.Equals(company.Currency, code, StringComparison.OrdinalIgnoreCase)) return;
+        company.Currency = code;
+        company.UpdatedAt = DateTime.UtcNow;
+        await _companies.UpdateAsync(company);
     }
 
     private async Task<Domain.Core.Company> LoadAsync(Guid companyId, Guid tenantId)

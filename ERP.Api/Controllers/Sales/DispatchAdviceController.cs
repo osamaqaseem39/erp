@@ -51,7 +51,8 @@ public class DispatchAdviceController : Microsoft.AspNetCore.Mvc.ControllerBase
     [HttpPost("{id:guid}/approve")]
     public async Task<IActionResult> Approve(Guid id) =>
         await _service.ApproveAsync(id, HttpContext.RequireTenantId(), User.RequireUserId())
-            ? Ok(new MessageResponse { Message = "Approved" }) : NotFound();
+            ? Ok(new MessageResponse { Message = "Approved" })
+            : BadRequest(new ERP.Shared.DTOs.ApiError { Status = 400, ErrorCode = ERP.Shared.DTOs.ApiErrorCodes.BusinessRule, Message = "This dispatch advice can't be approved in its current status." });
 
     [HttpPost("{id:guid}/dispatch")]
     public async Task<IActionResult> Dispatch(Guid id) =>

@@ -40,6 +40,8 @@ public class CustomerDto : BaseDto
     public string? Strn { get; set; }
     public string? Cnic { get; set; }
     public Guid? SalesmanId { get; set; }
+    public Guid? CustomerGroupId { get; set; }
+    public Guid? SalesTerritoryId { get; set; }
     public string? SalesmanName { get; set; }
     public string? Website { get; set; }
     public string? Notes { get; set; }
@@ -85,6 +87,8 @@ public class CreateCustomerDto : CreateDto
     public string? Strn { get; set; }
     public string? Cnic { get; set; }
     public Guid? SalesmanId { get; set; }
+    public Guid? CustomerGroupId { get; set; }
+    public Guid? SalesTerritoryId { get; set; }
     public string? Website { get; set; }
     public string? Notes { get; set; }
     public string CurrencyCode { get; set; } = "USD";
@@ -127,6 +131,8 @@ public class UpdateCustomerDto : UpdateDto
     public string? Strn { get; set; }
     public string? Cnic { get; set; }
     public Guid? SalesmanId { get; set; }
+    public Guid? CustomerGroupId { get; set; }
+    public Guid? SalesTerritoryId { get; set; }
     public string? Website { get; set; }
     public string? Notes { get; set; }
     public string CurrencyCode { get; set; } = "USD";

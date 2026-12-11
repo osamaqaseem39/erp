@@ -9,6 +9,7 @@ using ERP.Infrastructure.Numbering;
 using ERP.Shared.DTOs.CRM;
 using ERP.Shared.DTOs.Finance;
 using ERP.Shared.DTOs.Inventory;
+using Microsoft.EntityFrameworkCore;
 using IStockService = ERP.Application.Interfaces.IStockService;
 
 namespace ERP.Application.CRM;
@@ -33,6 +34,7 @@ public class SalesOrderService : ISalesOrderService
     private readonly IStockReservationService _reservations;
     private readonly IItemKitService _kits;
     private readonly IItemService _items;
+    private readonly ERP.Infrastructure.Database.ERPDbContext? _db;
 
     public SalesOrderService(
         ISalesOrderRepository repository,
@@ -42,8 +44,10 @@ public class SalesOrderService : ISalesOrderService
         IStockService stockService,
         IStockReservationService reservations,
         IItemKitService kits,
-        IItemService items)
+        IItemService items,
+        ERP.Infrastructure.Database.ERPDbContext? db = null)
     {
+        _db = db;
         _repository = repository;
         _lineRepository = lineRepository;
         _invoiceService = invoiceService;
@@ -71,6 +75,17 @@ public class SalesOrderService : ISalesOrderService
     public async Task<Guid> CreateAsync(CreateSalesOrderDto dto, Guid tenantId, Guid userId)
     {
         if (tenantId == Guid.Empty) return Guid.Empty;
+        // CRM-003: an order made from a quote needs the quote Accepted (same rule as Convert).
+        if (dto.QuoteId is { } quoteId && quoteId != Guid.Empty && _db != null)
+        {
+            var quote = await _db.Quotes.AsNoTracking()
+                .Where(q => q.Id == quoteId && q.TenantId == tenantId)
+                .Select(q => new { q.QuoteNumber, q.Status }).FirstOrDefaultAsync()
+                ?? throw new ERP.Shared.Exceptions.ValidationException("The quote for this sales order wasn't found.");
+            if (!string.Equals(quote.Status, "Accepted", StringComparison.OrdinalIgnoreCase))
+                throw new ERP.Shared.Exceptions.ValidationException(
+                    $"Quote {quote.QuoteNumber} is {quote.Status}. Mark it Accepted before creating a sales order from it.");
+        }
         var entity = MapToEntity(dto);
         entity.TenantId = tenantId;
         // ERP-FIX-5: always start Draft
@@ -145,27 +160,25 @@ public class SalesOrderService : ISalesOrderService
         var entity = await GetScopedAsync(id, tenantId);
         if (entity == null) return false;
         if (!DocumentWorkflow.CanTransition(entity.Status, "Approved", Transitions))
-            return false;
-        // ERP-FIX-6: creator cannot final-approve
-        if (DocumentWorkflow.IsSameActor(entity.CreatedBy, userId))
-            return false;
+            throw new ERP.Shared.Exceptions.ValidationException($"Sales order {entity.OrderNumber} is {entity.Status}; only a Draft order can be approved.");
+        // ERP-FIX-6 / SAL-005: the user who created an order can't approve it.
+        DocumentWorkflow.EnsureNotSameActor(entity.CreatedBy, userId, "sales order");
 
         var lines = entity.SalesOrderLines?.Count > 0
             ? entity.SalesOrderLines.ToList()
             : (await _lineRepository.GetBySalesOrderIdAsync(id, tenantId)).ToList();
 
-        var reservationLines = await BuildReservationLinesAsync(lines, tenantId, id);
-        if (reservationLines == null) return false;
-
+        // Approval reserves whatever is on hand; it doesn't wait for stock. The no-negative-stock rule
+        // is enforced when the goods are dispatched (SAL-004).
+        var reservationLines = await CapToAvailableAsync(await BuildReservationLinesAsync(lines, tenantId, id) ?? [], tenantId);
         if (reservationLines.Count > 0)
         {
-            var resId = await _reservations.CreateAsync(new CreateStockReservationDto
+            await _reservations.CreateAsync(new CreateStockReservationDto
             {
                 SalesOrderId = id,
                 Notes = $"SO {entity.OrderNumber}",
                 Lines = reservationLines
             }, tenantId, userId);
-            if (resId == Guid.Empty) return false;
         }
 
         entity.Status = "Approved";
@@ -286,6 +299,21 @@ public class SalesOrderService : ISalesOrderService
             {
                 result.Add((itemId, qty));
             }
+        }
+        return result;
+    }
+
+    private async Task<List<CreateStockReservationLineDto>> CapToAvailableAsync(List<CreateStockReservationLineDto> lines, Guid tenantId)
+    {
+        var result = new List<CreateStockReservationLineDto>();
+        foreach (var g in lines.GroupBy(l => (l.ItemId, l.WarehouseId)))
+        {
+            var balance = await _stockService.GetByItemAndWarehouseAsync(g.Key.ItemId, g.Key.WarehouseId, tenantId);
+            var qty = Math.Min(g.Sum(l => l.Quantity), Math.Max(0, balance?.QuantityAvailable ?? 0));
+            if (qty <= 0) continue;
+            var first = g.First();
+            first.Quantity = qty;
+            result.Add(first);
         }
         return result;
     }

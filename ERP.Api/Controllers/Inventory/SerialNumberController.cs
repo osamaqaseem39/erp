@@ -26,6 +26,12 @@ public class SerialNumberController : ERP.Api.Abstractions.ControllerBase
         _logger = logger;
     }
 
+    /// <summary>All active records for the tenant, optionally for one item.</summary>
+    [HttpGet]
+    [ProducesResponseType(typeof(IEnumerable<SerialNumberDto>), OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> List([FromQuery] Guid? itemId = null, [FromQuery] string? status = null)
+        => Ok(await _service.GetByItemAsync(itemId, GetTenantId(), status));
+
     [HttpGet("item/{itemId}")]
     [ProducesResponseType(typeof(IEnumerable<SerialNumberDto>), OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> GetByItem(Guid itemId, [FromQuery] string? status = null)

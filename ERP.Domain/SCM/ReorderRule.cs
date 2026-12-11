@@ -12,7 +12,6 @@ public class ReorderRule : BaseEntity
     public decimal ReorderQuantity { get; set; }
     public int LeadTimeDays { get; set; } = 0;
     public new bool IsActive { get; set; } = true;
-    public new Guid TenantId { get; set; }
     
     // Navigation properties
     public Item Item { get; set; } = null!;

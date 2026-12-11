@@ -71,7 +71,7 @@ public class StockTransferWorkflowTests
         Assert.NotEqual(Guid.Empty, id);
         Assert.Equal("Draft", (await svc.GetByIdAsync(id, Tenant))!.Status);
         Assert.Single((await svc.GetByIdAsync(id, Tenant))!.Details);
-        Assert.False(await svc.ApproveAsync(id, Tenant, Creator));
+        await Assert.ThrowsAsync<ERP.Shared.Exceptions.ForbiddenException>(() => svc.ApproveAsync(id, Tenant, Creator)); // creator can't approve
         Assert.True(await svc.ApproveAsync(id, Tenant, Approver));
         Assert.Equal("InTransit", (await svc.GetByIdAsync(id, Tenant))!.Status);
     }

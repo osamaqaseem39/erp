@@ -1,3 +1,4 @@
+using ERP.Infrastructure.Interfaces.CRM;
 using ERP.Application.Common;
 using ERP.Application.Interfaces;
 using ERP.Application.Interfaces.Sales;
@@ -82,8 +83,10 @@ public class SalesmanService : ISalesmanService
             Id = Guid.NewGuid(),
             TenantId = tenantId,
             SalesmanCode = string.IsNullOrWhiteSpace(dto.SalesmanCode)
-                ? $"SM-{Guid.NewGuid():N}"[..12].ToUpperInvariant()
+                ? await NextCodeAsync(tenantId)
                 : dto.SalesmanCode.Trim(),
+            SalesTerritoryId = dto.SalesTerritoryId,
+            CommissionPercent = Math.Clamp(dto.CommissionPercent, 0, 100),
             FullName = dto.FullName.Trim(),
             Phone = dto.Phone,
             Email = dto.Email,
@@ -109,6 +112,8 @@ public class SalesmanService : ISalesmanService
         if (dto.Address != null) e.Address = dto.Address;
         if (dto.Cnic != null) e.Cnic = dto.Cnic;
         if (dto.Remarks != null) e.Remarks = dto.Remarks;
+        e.SalesTerritoryId = dto.SalesTerritoryId;
+        if (dto.CommissionPercent.HasValue) e.CommissionPercent = Math.Clamp(dto.CommissionPercent.Value, 0, 100);
         // Status not free-set on Update
         e.UpdatedBy = userId.ToString();
         e.UpdatedAt = DateTime.UtcNow;
@@ -118,8 +123,22 @@ public class SalesmanService : ISalesmanService
     public async Task<bool> DeleteAsync(Guid id, Guid tenantId)
         => tenantId != Guid.Empty && await _repository.DeleteAsync(id, tenantId);
 
+    /// <summary>Next S-0001 style code for the tenant (skips any manually typed codes).</summary>
+    private async Task<string> NextCodeAsync(Guid tenantId)
+    {
+        var max = (await _repository.GetAllAsync(tenantId))
+            .Select(s => System.Text.RegularExpressions.Regex.Match(s.SalesmanCode ?? "", @"^S-(\d+)$"))
+            .Where(m => m.Success)
+            .Select(m => int.Parse(m.Groups[1].Value))
+            .DefaultIfEmpty(0)
+            .Max();
+        return $"S-{max + 1:D4}";
+    }
+
     private static SalesmanDto Map(Salesman e) => new()
     {
+        SalesTerritoryId = e.SalesTerritoryId,
+        CommissionPercent = e.CommissionPercent,
         Id = e.Id,
         TenantId = e.TenantId,
         SalesmanCode = e.SalesmanCode,
@@ -139,19 +158,31 @@ public class SalesmanService : ISalesmanService
 public class CustomerGroupService : ICustomerGroupService
 {
     private readonly ICustomerGroupRepository _repository;
-    public CustomerGroupService(ICustomerGroupRepository repository) => _repository = repository;
+    private readonly ICustomerRepository? _customers;
+    public CustomerGroupService(ICustomerGroupRepository repository, ICustomerRepository? customers = null)
+    {
+        _repository = repository;
+        _customers = customers;
+    }
+
+    private async Task<Dictionary<Guid, int>> CountsAsync(Guid tenantId) =>
+        _customers == null ? new() : (await _customers.GetAllAsync(tenantId))
+            .Where(c => c.CustomerGroupId.HasValue)
+            .GroupBy(c => c.CustomerGroupId!.Value)
+            .ToDictionary(g => g.Key, g => g.Count());
 
     public async Task<CustomerGroupDto?> GetByIdAsync(Guid id, Guid tenantId)
     {
         if (tenantId == Guid.Empty) return null;
         var e = await _repository.GetByIdAsync(id, tenantId);
-        return e == null ? null : Map(e);
+        return e == null ? null : Map(e, await CountsAsync(tenantId));
     }
 
     public async Task<IEnumerable<CustomerGroupDto>> GetAllAsync(Guid tenantId)
     {
         if (tenantId == Guid.Empty) return Array.Empty<CustomerGroupDto>();
-        return (await _repository.GetAllAsync(tenantId)).Select(Map);
+        var counts = await CountsAsync(tenantId);
+        return (await _repository.GetAllAsync(tenantId)).Select(e => Map(e, counts));
     }
 
     public async Task<Guid> CreateAsync(CreateCustomerGroupDto dto, Guid tenantId, Guid userId)
@@ -164,6 +195,7 @@ public class CustomerGroupService : ICustomerGroupService
             GroupName = dto.GroupName.Trim(),
             Description = dto.Description,
             DiscountPercentage = dto.DiscountPercentage,
+            IsActive = dto.IsActive,
             CreatedBy = userId.ToString(),
             CreatedAt = DateTime.UtcNow
         });
@@ -177,6 +209,7 @@ public class CustomerGroupService : ICustomerGroupService
         if (dto.GroupName != null) e.GroupName = dto.GroupName;
         e.Description = dto.Description;
         if (dto.DiscountPercentage.HasValue) e.DiscountPercentage = dto.DiscountPercentage.Value;
+        if (dto.IsActive.HasValue) e.IsActive = dto.IsActive.Value;
         e.UpdatedBy = userId.ToString();
         e.UpdatedAt = DateTime.UtcNow;
         return await _repository.UpdateAsync(e);
@@ -185,8 +218,9 @@ public class CustomerGroupService : ICustomerGroupService
     public async Task<bool> DeleteAsync(Guid id, Guid tenantId)
         => tenantId != Guid.Empty && await _repository.DeleteAsync(id, tenantId);
 
-    private static CustomerGroupDto Map(CustomerGroup e) => new()
+    private static CustomerGroupDto Map(CustomerGroup e, IReadOnlyDictionary<Guid, int> counts) => new()
     {
+        CustomerCount = counts.GetValueOrDefault(e.Id),
         Id = e.Id,
         TenantId = e.TenantId,
         GroupName = e.GroupName,
@@ -207,19 +241,50 @@ public class PriceListService : IPriceListService
     {
         if (tenantId == Guid.Empty) return null;
         var e = await _repository.GetByIdAsync(id, tenantId);
-        return e == null ? null : Map(e);
+        if (e == null) return null;
+        var items = await _repository.GetItemsAsync(id, tenantId);
+        var dto = Map(e, items.Count);
+        dto.Items = items.Select(i => new PriceListItemDto
+        {
+            Id = i.Id, ItemId = i.ItemId, UnitPrice = i.UnitPrice, MinQuantity = i.MinQuantity,
+            DiscountPercent = i.DiscountPercent, Notes = i.Notes
+        }).ToList();
+        return dto;
     }
 
     public async Task<IEnumerable<PriceListDto>> GetAllAsync(Guid tenantId)
     {
         if (tenantId == Guid.Empty) return Array.Empty<PriceListDto>();
-        return (await _repository.GetAllAsync(tenantId)).Select(Map);
+        var counts = await _repository.GetItemCountsAsync(tenantId);
+        return (await _repository.GetAllAsync(tenantId)).Select(e => Map(e, counts.GetValueOrDefault(e.Id)));
     }
+
+    /// <summary>Drops blank rows and repeated (item, min-qty) tiers; the last one typed wins.</summary>
+    private static List<PriceListItem> ToItems(IEnumerable<CreatePriceListItemDto>? items, Guid userId) =>
+        (items ?? [])
+            .Where(i => i.ItemId != Guid.Empty)
+            .GroupBy(i => (i.ItemId, Min: Math.Max(1, i.MinQuantity)))
+            .Select(g => g.Last())
+            .Select(i =>
+            {
+                if (i.UnitPrice < 0) throw new ERP.Shared.Exceptions.ValidationException("Unit price cannot be negative.", ["UnitPrice must be zero or more."]);
+                return new PriceListItem
+                {
+                    ItemId = i.ItemId,
+                    UnitPrice = i.UnitPrice,
+                    MinQuantity = Math.Max(1, i.MinQuantity),
+                    DiscountPercent = Math.Clamp(i.DiscountPercent, 0, 100),
+                    Notes = i.Notes,
+                    CreatedBy = userId.ToString(),
+                };
+            })
+            .ToList();
 
     public async Task<Guid> CreateAsync(CreatePriceListDto dto, Guid tenantId, Guid userId)
     {
         if (tenantId == Guid.Empty || string.IsNullOrWhiteSpace(dto.PriceListName)) return Guid.Empty;
-        return await _repository.CreateAsync(new PriceList
+        var items = ToItems(dto.Items, userId);
+        var id = await _repository.CreateAsync(new PriceList
         {
             Id = Guid.NewGuid(),
             TenantId = tenantId,
@@ -228,9 +293,13 @@ public class PriceListService : IPriceListService
             ValidFrom = dto.ValidFrom,
             ValidTo = dto.ValidTo,
             IsDefault = dto.IsDefault,
+            CurrencyCode = string.IsNullOrWhiteSpace(dto.CurrencyCode) ? "PKR" : dto.CurrencyCode.Trim().ToUpperInvariant(),
+            IsActive = dto.IsActive,
             CreatedBy = userId.ToString(),
             CreatedAt = DateTime.UtcNow
         });
+        if (id != Guid.Empty && items.Count > 0) await _repository.ReplaceItemsAsync(id, tenantId, items);
+        return id;
     }
 
     public async Task<bool> UpdateAsync(UpdatePriceListDto dto, Guid tenantId, Guid userId)
@@ -243,16 +312,22 @@ public class PriceListService : IPriceListService
         if (dto.ValidFrom.HasValue) e.ValidFrom = dto.ValidFrom.Value;
         e.ValidTo = dto.ValidTo;
         if (dto.IsDefault.HasValue) e.IsDefault = dto.IsDefault.Value;
+        if (!string.IsNullOrWhiteSpace(dto.CurrencyCode)) e.CurrencyCode = dto.CurrencyCode.Trim().ToUpperInvariant();
+        if (dto.IsActive.HasValue) e.IsActive = dto.IsActive.Value;
         e.UpdatedBy = userId.ToString();
         e.UpdatedAt = DateTime.UtcNow;
-        return await _repository.UpdateAsync(e);
+        var items = dto.Items == null ? null : ToItems(dto.Items, userId);
+        if (!await _repository.UpdateAsync(e)) return false;
+        if (items != null) await _repository.ReplaceItemsAsync(e.Id, tenantId, items);
+        return true;
     }
 
     public async Task<bool> DeleteAsync(Guid id, Guid tenantId)
         => tenantId != Guid.Empty && await _repository.DeleteAsync(id, tenantId);
 
-    private static PriceListDto Map(PriceList e) => new()
+    private static PriceListDto Map(PriceList e, int itemCount) => new()
     {
+        ItemCount = itemCount,
         Id = e.Id,
         TenantId = e.TenantId,
         PriceListName = e.PriceListName,
@@ -260,6 +335,7 @@ public class PriceListService : IPriceListService
         ValidFrom = e.ValidFrom,
         ValidTo = e.ValidTo,
         IsDefault = e.IsDefault,
+        CurrencyCode = e.CurrencyCode,
         IsActive = e.IsActive,
         CreatedAt = e.CreatedAt
     };
@@ -268,19 +344,36 @@ public class PriceListService : IPriceListService
 public class SalesTerritoryService : ISalesTerritoryService
 {
     private readonly ISalesTerritoryRepository _repository;
-    public SalesTerritoryService(ISalesTerritoryRepository repository) => _repository = repository;
+    private readonly ICustomerRepository? _customers;
+    private readonly ISalesmanRepository? _salesmen;
+    public SalesTerritoryService(ISalesTerritoryRepository repository, ICustomerRepository? customers = null, ISalesmanRepository? salesmen = null)
+    {
+        _repository = repository;
+        _customers = customers;
+        _salesmen = salesmen;
+    }
+
+    private async Task<(Dictionary<Guid, int> customers, Dictionary<Guid, int> salesmen)> CountsAsync(Guid tenantId)
+    {
+        var c = _customers == null ? new() : (await _customers.GetAllAsync(tenantId))
+            .Where(x => x.SalesTerritoryId.HasValue).GroupBy(x => x.SalesTerritoryId!.Value).ToDictionary(g => g.Key, g => g.Count());
+        var s = _salesmen == null ? new() : (await _salesmen.GetAllAsync(tenantId))
+            .Where(x => x.SalesTerritoryId.HasValue).GroupBy(x => x.SalesTerritoryId!.Value).ToDictionary(g => g.Key, g => g.Count());
+        return (c, s);
+    }
 
     public async Task<SalesTerritoryDto?> GetByIdAsync(Guid id, Guid tenantId)
     {
         if (tenantId == Guid.Empty) return null;
         var e = await _repository.GetByIdAsync(id, tenantId);
-        return e == null ? null : Map(e);
+        return e == null ? null : Map(e, await CountsAsync(tenantId));
     }
 
     public async Task<IEnumerable<SalesTerritoryDto>> GetAllAsync(Guid tenantId)
     {
         if (tenantId == Guid.Empty) return Array.Empty<SalesTerritoryDto>();
-        return (await _repository.GetAllAsync(tenantId)).Select(Map);
+        var counts = await CountsAsync(tenantId);
+        return (await _repository.GetAllAsync(tenantId)).Select(e => Map(e, counts));
     }
 
     public async Task<Guid> CreateAsync(CreateSalesTerritoryDto dto, Guid tenantId, Guid userId)
@@ -293,6 +386,8 @@ public class SalesTerritoryService : ISalesTerritoryService
             TerritoryName = dto.TerritoryName.Trim(),
             Description = dto.Description,
             ManagerId = dto.ManagerId,
+            ParentTerritoryId = dto.ParentTerritoryId,
+            IsActive = dto.IsActive,
             CreatedBy = userId.ToString(),
             CreatedAt = DateTime.UtcNow
         });
@@ -306,6 +401,8 @@ public class SalesTerritoryService : ISalesTerritoryService
         if (dto.TerritoryName != null) e.TerritoryName = dto.TerritoryName;
         e.Description = dto.Description;
         e.ManagerId = dto.ManagerId;
+        e.ParentTerritoryId = dto.ParentTerritoryId == e.Id ? null : dto.ParentTerritoryId;
+        if (dto.IsActive.HasValue) e.IsActive = dto.IsActive.Value;
         e.UpdatedBy = userId.ToString();
         e.UpdatedAt = DateTime.UtcNow;
         return await _repository.UpdateAsync(e);
@@ -314,8 +411,11 @@ public class SalesTerritoryService : ISalesTerritoryService
     public async Task<bool> DeleteAsync(Guid id, Guid tenantId)
         => tenantId != Guid.Empty && await _repository.DeleteAsync(id, tenantId);
 
-    private static SalesTerritoryDto Map(SalesTerritory e) => new()
+    private static SalesTerritoryDto Map(SalesTerritory e, (Dictionary<Guid, int> customers, Dictionary<Guid, int> salesmen) counts) => new()
     {
+        ParentTerritoryId = e.ParentTerritoryId,
+        CustomerCount = counts.customers.GetValueOrDefault(e.Id),
+        SalesmanCount = counts.salesmen.GetValueOrDefault(e.Id),
         Id = e.Id,
         TenantId = e.TenantId,
         TerritoryName = e.TerritoryName,

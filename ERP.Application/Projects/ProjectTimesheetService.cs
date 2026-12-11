@@ -1,3 +1,4 @@
+using ERP.Application.Common;
 using ERP.Domain.Projects;
 using ERP.Infrastructure.Database;
 using ERP.Infrastructure.Repositories.Projects;
@@ -18,6 +19,15 @@ public interface IProjectTimesheetService
 
 public class ProjectTimesheetService : IProjectTimesheetService
 {
+    private static readonly IReadOnlyDictionary<string, IReadOnlyCollection<string>> Transitions =
+        new Dictionary<string, IReadOnlyCollection<string>>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Draft"] = ["Submitted"],
+            ["Submitted"] = ["Approved", "Rejected"],
+            ["Approved"] = Array.Empty<string>(),
+            ["Rejected"] = Array.Empty<string>()
+        };
+
     private readonly ERPDbContext _db;
     private readonly IProjectRepository _projects;
     private readonly IProjectCostService _costs;
@@ -98,27 +108,41 @@ public class ProjectTimesheetService : IProjectTimesheetService
     }
 
     public async Task<ProjectTimesheetDto> SubmitAsync(Guid id, Guid tenantId, Guid userId)
-        => await TransitionAsync(id, tenantId, userId, "Draft", "Submitted", t => t.SubmittedAt = DateTime.UtcNow);
+        => await TransitionAsync(id, tenantId, userId, "Submitted", t => t.SubmittedAt = DateTime.UtcNow);
 
     public async Task<ProjectTimesheetDto> ApproveAsync(Guid id, Guid tenantId, Guid userId)
     {
-        var result = await TransitionAsync(id, tenantId, userId, "Submitted", "Approved", t =>
-        {
-            t.ApprovedAt = DateTime.UtcNow;
-            t.ApprovedBy = userId;
-        });
+        if (tenantId == Guid.Empty) throw new ValidationException("Tenant is required.");
+        var entity = await _db.ProjectTimesheets.Include(t => t.Lines)
+            .FirstOrDefaultAsync(t => t.Id == id && t.TenantId == tenantId)
+            ?? throw new NotFoundException("Timesheet not found.");
+        // ERP-FIX-6: creator cannot final-approve
+        if (DocumentWorkflow.IsSameActor(entity.CreatedBy, userId))
+            throw new InvalidOperationException("Creator cannot approve their own timesheet.");
+        if (!DocumentWorkflow.CanTransition(entity.Status, "Approved", Transitions))
+            throw new InvalidOperationException($"Cannot approve timesheet from status '{entity.Status}'.");
+
+        entity.Status = "Approved";
+        entity.ApprovedAt = DateTime.UtcNow;
+        entity.ApprovedBy = userId;
+        entity.UpdatedBy = userId.ToString();
+        entity.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        var result = Map(entity);
         await _costs.RecalculateActualCostAsync(result.ProjectId, tenantId);
         return result;
     }
 
     private async Task<ProjectTimesheetDto> TransitionAsync(
-        Guid id, Guid tenantId, Guid userId, string from, string to, Action<ProjectTimesheet> apply)
+        Guid id, Guid tenantId, Guid userId, string to, Action<ProjectTimesheet> apply)
     {
+        if (tenantId == Guid.Empty) throw new ValidationException("Tenant is required.");
         var entity = await _db.ProjectTimesheets.Include(t => t.Lines)
             .FirstOrDefaultAsync(t => t.Id == id && t.TenantId == tenantId)
             ?? throw new NotFoundException("Timesheet not found.");
-        if (!string.Equals(entity.Status, from, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException($"Timesheet must be in {from} status.");
+        if (!DocumentWorkflow.CanTransition(entity.Status, to, Transitions))
+            throw new InvalidOperationException($"Cannot transition timesheet from '{entity.Status}' to '{to}'.");
         entity.Status = to;
         apply(entity);
         entity.UpdatedBy = userId.ToString();

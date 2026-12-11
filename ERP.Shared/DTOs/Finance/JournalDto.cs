@@ -54,6 +54,8 @@ public class JournalEntryDto : BaseDto
     public string? Narration { get; set; }
     public string? EntityReferenceTable { get; set; }
     public Guid? EntityReferenceId { get; set; }
+    /// <summary>Optional split across cost centers / projects; null leaves it unchanged, empty clears it.</summary>
+    public List<AnalyticSplitDto>? AnalyticDistribution { get; set; }
 }
 
 public class CreateJournalDto : CreateDto
@@ -75,6 +77,8 @@ public class CreateJournalDto : CreateDto
     public string? EntityReferenceTable { get; set; }
     /// <summary>Optional linked AR invoice or AP bill id.</summary>
     public Guid? EntityReferenceId { get; set; }
+    /// <summary>Optional; also read from the Idempotency-Key header. Retries with the same key return the first journal.</summary>
+    public string? IdempotencyKey { get; set; }
     /// <summary>Ignored on create — always Draft. Use approve/post endpoints.</summary>
     public string Status { get; set; } = "Draft";
     public bool IsLocked { get; set; } = false;
@@ -96,6 +100,8 @@ public class CreateVoucherLineDto
     public decimal Amount { get; set; }
     public string? Narration { get; set; }
     public Guid? CostCenterId { get; set; }
+    /// <summary>Optional split across cost centers / projects; null leaves it unchanged, empty clears it.</summary>
+    public List<AnalyticSplitDto>? AnalyticDistribution { get; set; }
 }
 
 /// <summary>Backward-compatible alias.</summary>
@@ -136,6 +142,8 @@ public class CreateJournalEntryDto : CreateDto
     public string? Narration { get; set; }
     public string? EntityReferenceTable { get; set; }
     public Guid? EntityReferenceId { get; set; }
+    /// <summary>Optional split across cost centers / projects; null leaves it unchanged, empty clears it.</summary>
+    public List<AnalyticSplitDto>? AnalyticDistribution { get; set; }
 }
 
 public class UpdateJournalEntryDto : UpdateDto
@@ -151,6 +159,8 @@ public class UpdateJournalEntryDto : UpdateDto
     public string? Narration { get; set; }
     public string? EntityReferenceTable { get; set; }
     public Guid? EntityReferenceId { get; set; }
+    /// <summary>Optional split across cost centers / projects; null leaves it unchanged, empty clears it.</summary>
+    public List<AnalyticSplitDto>? AnalyticDistribution { get; set; }
 }
 
 
@@ -168,3 +178,14 @@ public class JournalQuery
 // Aliases for interface compatibility
 public class JournalCreateDto : CreateJournalDto { }
 public class JournalUpdateDto : UpdateJournalDto { }
+/// <summary>A journal linked to a business document (for the document's "Journal" link).</summary>
+public class JournalSourceLinkDto
+{
+    public Guid JournalId { get; set; }
+    public string JournalNumber { get; set; } = string.Empty;
+    public DateTime JournalDate { get; set; }
+    public string? Description { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public decimal TotalDebit { get; set; }
+    public Guid? ReversedFromJournalId { get; set; }
+}

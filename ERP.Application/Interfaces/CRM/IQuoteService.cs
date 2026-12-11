@@ -15,5 +15,6 @@ public interface IQuoteService
     Task<bool> SendQuoteAsync(Guid id, Guid tenantId, Guid userId);
     Task<bool> ApproveAsync(Guid id, Guid tenantId, Guid userId);
     Task<bool> RejectAsync(Guid id, Guid tenantId, Guid userId);
+    Task<bool> AcceptAsync(Guid id, Guid tenantId, Guid userId);
     Task<Guid> ConvertToSalesOrderAsync(Guid id, Guid tenantId, Guid userId);
 }

@@ -21,11 +21,14 @@ public class CustomerService : ICustomerService
 
     private readonly ICustomerRepository _repository;
     private readonly ICoreSettingsService _settings;
+    private readonly ERP.Infrastructure.Numbering.IDocumentNumberService? _numbers;
 
-    public CustomerService(ICustomerRepository repository, ICoreSettingsService settings)
+    public CustomerService(ICustomerRepository repository, ICoreSettingsService settings,
+        ERP.Infrastructure.Numbering.IDocumentNumberService? numbers = null)
     {
         _repository = repository;
         _settings = settings;
+        _numbers = numbers;
     }
 
     public async Task<CustomerDto?> GetByIdAsync(Guid id, Guid tenantId)
@@ -55,8 +58,14 @@ public class CustomerService : ICustomerService
     public async Task<Guid> CreateAsync(CreateCustomerDto dto, Guid tenantId, Guid userId)
     {
         if (tenantId == Guid.Empty) return Guid.Empty;
-        if (string.IsNullOrWhiteSpace(dto.CustomerCode) || string.IsNullOrWhiteSpace(dto.CustomerName))
-            return Guid.Empty;
+        if (string.IsNullOrWhiteSpace(dto.CustomerName))
+            throw ERP.Shared.Exceptions.ValidationException.ForField("customerName", "Customer name is required.");
+        // FRM-001: a blank code takes the next number of the Customers series (CU-00001).
+        if (string.IsNullOrWhiteSpace(dto.CustomerCode))
+        {
+            if (_numbers == null) throw ERP.Shared.Exceptions.ValidationException.ForField("customerCode", "Customer code is required.");
+            dto.CustomerCode = await _numbers.NextAsync("crm.customer");
+        }
         await EnsureSalesmanIfRequiredAsync(dto.SalesmanId);
 
         var entity = MapToEntity(dto);
@@ -213,6 +222,8 @@ public class CustomerService : ICustomerService
             Strn = entity.Strn,
             Cnic = entity.Cnic,
             SalesmanId = entity.SalesmanId,
+            CustomerGroupId = entity.CustomerGroupId,
+            SalesTerritoryId = entity.SalesTerritoryId,
             SalesmanName = entity.Salesman?.FullName,
             Website = entity.Website,
             Notes = entity.Notes,
@@ -263,6 +274,8 @@ public class CustomerService : ICustomerService
             Strn = dto.Strn,
             Cnic = dto.Cnic,
             SalesmanId = dto.SalesmanId,
+            CustomerGroupId = dto.CustomerGroupId,
+            SalesTerritoryId = dto.SalesTerritoryId,
             Website = dto.Website,
             Notes = dto.Notes
         };
@@ -303,6 +316,8 @@ public class CustomerService : ICustomerService
         if (dto.Strn != null) entity.Strn = dto.Strn;
         if (dto.Cnic != null) entity.Cnic = dto.Cnic;
         if (dto.SalesmanId.HasValue) entity.SalesmanId = dto.SalesmanId;
+        entity.CustomerGroupId = dto.CustomerGroupId;
+        entity.SalesTerritoryId = dto.SalesTerritoryId;
         entity.Website = dto.Website;
         entity.Notes = dto.Notes;
     }

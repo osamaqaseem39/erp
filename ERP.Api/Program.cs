@@ -56,6 +56,11 @@ builder.Services.AddControllers(options =>
     {
         // Every endpoint requires the permission derived from its route (see EndpointPermissions).
         options.Filters.Add<ERP.Api.Security.Permissions.PermissionAuthorizationFilter>();
+        // CreatedBy/UpdatedBy always come from the token, never the request body.
+        options.Filters.Add<ERP.Api.Security.StampActorFilter>();
+        // FRM-001: non-nullable strings are not implicitly [Required]. Our validators and services decide what is
+        // required (with readable messages), instead of raw "The CustomerCode field is required." on empty strings.
+        options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
     })
     .ConfigureApiBehaviorOptions(options =>
     {
@@ -302,6 +307,21 @@ builder.Services.AddScoped<DatabaseDeploymentService>(sp =>
 });
 
 var app = builder.Build();
+
+// Behind nginx (via the Docker bridge) the connection comes from the gateway, so audit
+// logs and rate limits saw 172.16.x.x for everyone. Take the client IP from
+// X-Forwarded-For, but only when the request comes from the Docker networks or
+// loopback; anyone reaching the API port directly keeps their own address.
+{
+    var fwd = new Microsoft.AspNetCore.Builder.ForwardedHeadersOptions
+    {
+        ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor
+                         | Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto,
+    };
+    fwd.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(System.Net.IPAddress.Parse("172.16.0.0"), 12));
+    fwd.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(System.Net.IPAddress.Parse("::ffff:172.16.0.0"), 108));
+    app.UseForwardedHeaders(fwd);
+}
 
 if (app.Environment.IsDevelopment() || builder.Configuration.GetValue("Swagger:Enabled", false))
 {

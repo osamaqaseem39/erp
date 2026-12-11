@@ -16,9 +16,9 @@ public class Company : BaseEntity
     public string ZipCode { get; set; } = string.Empty;
     public string Phone { get; set; } = string.Empty;
     /// <summary>Mobile / cell for the organization contact (reference User-module Company screen).</summary>
-    public string MobilePhone { get; set; } = string.Empty;
+    public string? MobilePhone { get; set; }
     /// <summary>Primary contact person name.</summary>
-    public string ContactPerson { get; set; } = string.Empty;
+    public string? ContactPerson { get; set; }
     public string Email { get; set; } = string.Empty;
     public string Website { get; set; } = string.Empty;
     public string LogoUrl { get; set; } = string.Empty;

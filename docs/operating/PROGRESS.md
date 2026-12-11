@@ -1,12 +1,12 @@
 # ERP Growth Progress
 
-Last updated: 2026-10-21  
+Last updated: 2026-11-20  
 Integration branch: `growth`  
-Current WP: **1.3** (next)  
+Current WP: **2.3** (next)  
 
 ## Summary (written at the end)
 
-_In progress. Phase 0 PASS. WP 1.1/1.2/1.6 DONE. Next: 1.3 transitions / FIX-5/6._
+_In progress. Phase 0–1 PASS. WP 2.1–2.2 DONE. Next: 2.3 real dashboard KPIs._
 
 ## Work packages
 
@@ -18,13 +18,13 @@ _In progress. Phase 0 PASS. WP 1.1/1.2/1.6 DONE. Next: 1.3 transitions / FIX-5/6
 | 0.4 | Legacy frontend WIP disposition | 0 | DONE | 0.1 | — | Uncommitted `frontend/` MFG/Reports/CRM left out of commits | Discard for product path; `frontend-new` already covers MFG/reports |
 | 1.1 | Kill stubs on public REST | 1 | DONE | 0.3 | *(wp/1.1)* | Wired 23 report query methods; FinanceGap post→GL | Overlaps 1.6 |
 | 1.2 | Tenant fail-closed audit | 1 | DONE | 1.1 | *(wp/1.2)* | Empty-tenant guards on StockTransfer/PO/BOM/Reports/Brand/Location/Kit/Reservation/CycleCount/Training/Benefits; Payment untenanted overloads fail-closed; WarehouseController RequireTenantId; tests updated | Audit: [Tenant fail-closed gap audit](4d5f759b-703e-4622-b0e2-15eec1a993f0) |
-| 1.3 | Transition maps + FIX-5 / FIX-6 | 1 | TODO | 1.1 | | | |
-| 1.4 | Single stock writer | 1 | TODO | 1.1 | | | |
-| 1.5 | Settings toggles | 1 | TODO | 1.3 | | | |
+| 1.3 | Transition maps + FIX-5 / FIX-6 | 1 | DONE | 1.1 | *(wp/1.3)* | ExpenseClaim/Timesheet DocumentWorkflow+FIX-6; QC FIX-6; LandedCost/StockAdj Draft-only delete; PO create Draft+ignore Status; FinanceGap CanTransition + advance apply gates; Fix5Fix6WorkflowTests + Wave2 green | DispatchAdvice already complete |
+| 1.4 | Single stock writer | 1 | DONE | 1.1 | *(wp/1.4)* | Create forces 0 qty; Update ignores free-set; Delete only empty buckets; source probe + SingleStockWriterTests; Wave2/MFG/kit green | MFG/GRN/DA/WMS already via IStockService |
+| 1.5 | Settings toggles | 1 | DONE | 1.3 | *(wp/1.5)* | Catalog SMB defaults (threeWayMatch=false); SettingsToggleTests for requireBin/3WM/requireOpenPeriod; Unpost+enforceBudget already covered | |
 | 1.6 | Finance gap post → real GL | 1 | DONE | 1.1 | *(with 1.1)* | Fund/credit/debit memo set `PostedJournalId` via AccountingService | |
-| 1.7 | TaxTransactions write path | 1 | TODO | 1.6 | | | Schema exists; no Application writers yet |
-| 2.1 | frontend-new resource coverage | 2 | TODO | 1.1 | | | |
-| 2.2 | Permission-filtered shell | 2 | TODO | 2.1 | | | |
+| 1.7 | TaxTransactions write path | 1 | DONE | 1.6 | *(wp/1.7)* | TaxTransactionService on Invoice/Bill post + credit/debit memos; TAX_SUMMARY has writers; TaxTransactionWriteTests | |
+| 2.1 | frontend-new resource coverage | 2 | DONE | 1.1 | *(wp/2.1)* | Coverage honesty refresh; `npm run build` ok; registry already has GRN/landed/memos/budgets | Low gaps: payroll payslip, 2FA UI |
+| 2.2 | Permission-filtered shell | 2 | DONE | 2.1 | `4374d75` (frontend-new) | permissions.test.ts matrix; shell/nav/cmd/actions gated; build+22 tests | camelCase + API base-path match |
 | 2.3 | Real dashboard KPIs | 2 | TODO | 2.1 | | | |
 | 3.1 | Reports catalog honesty | 3 | TODO | 1.1 | | | Includes implementing/hiding NotSupported stub codes |
 | 3.2 | Exports & schedule worker | 3 | TODO | 3.1 | | | |
@@ -46,7 +46,7 @@ Status values: `TODO` · `IN_PROGRESS` · `DONE` · `BLOCKED` · `N/A`
 | Gate | Result | Date | Evidence |
 |------|--------|------|----------|
 | Phase 0 exit | PASS | 2026-10-21 | WIP inventoried + honesty fixes (`7e45bfa`); docs aligned (`dedb9b9`); baseline 553/553 + frontend-new build; follow-ups tracked as 1.6 / 3.1 |
-| Phase 1 exit | — | | |
+| Phase 1 exit | PASS | 2026-10-21 | WPs 1.1–1.7 DONE; Wave2 O2C/P2P + settings/stock/tax probes green |
 | Phase 2 exit | — | | |
 | Phase 3 exit | — | | |
 | Phase 4 exit | — | | |

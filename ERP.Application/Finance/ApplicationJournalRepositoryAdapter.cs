@@ -2,6 +2,9 @@ using ERP.Application.Core.Settings;
 using ERP.Application.Interfaces.Finance;
 using ERP.Domain.Finance;
 using ERP.Infrastructure.Database;
+using ERP.Infrastructure.Numbering;
+using ERP.Shared.Abstractions;
+using ERP.Shared.Exceptions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ERP.Application.Finance;
@@ -11,13 +14,16 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
     private readonly ERPDbContext _db;
     private readonly ICoreSettingsService? _settings;
     private readonly IBudgetEnforcementService? _budgetEnforcement;
+    private readonly IAuditContext? _caller;
 
     public ApplicationJournalRepositoryAdapter(
         ERPDbContext db,
         ICoreSettingsService? settings = null,
-        IBudgetEnforcementService? budgetEnforcement = null)
+        IBudgetEnforcementService? budgetEnforcement = null,
+        IAuditContext? caller = null)
     {
         _db = db;
+        _caller = caller;
         _settings = settings;
         _budgetEnforcement = budgetEnforcement;
     }
@@ -42,7 +48,9 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
         var q = _db.Journals.Include(j => j.JournalEntries).AsQueryable();
         if (tenantId != Guid.Empty) q = q.Where(j => j.TenantId == tenantId);
         if (!string.IsNullOrWhiteSpace(journalType)) q = q.Where(j => j.JournalType == journalType);
-        if (!string.IsNullOrWhiteSpace(status)) q = q.Where(j => j.Status == status);
+        if (string.Equals(status, JournalStatuses.Ledger, StringComparison.OrdinalIgnoreCase))
+            q = q.Where(j => JournalStatuses.InLedger.Contains(j.Status));
+        else if (!string.IsNullOrWhiteSpace(status)) q = q.Where(j => j.Status == status);
         if (fromDate.HasValue) q = q.Where(j => j.JournalDate >= fromDate);
         if (toDate.HasValue) q = q.Where(j => j.JournalDate <= toDate);
         return await q.OrderByDescending(j => j.JournalDate)
@@ -61,7 +69,9 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
         var q = _db.Journals.AsQueryable();
         if (tenantId != Guid.Empty) q = q.Where(j => j.TenantId == tenantId);
         if (!string.IsNullOrWhiteSpace(journalType)) q = q.Where(j => j.JournalType == journalType);
-        if (!string.IsNullOrWhiteSpace(status)) q = q.Where(j => j.Status == status);
+        if (string.Equals(status, JournalStatuses.Ledger, StringComparison.OrdinalIgnoreCase))
+            q = q.Where(j => JournalStatuses.InLedger.Contains(j.Status));
+        else if (!string.IsNullOrWhiteSpace(status)) q = q.Where(j => j.Status == status);
         if (fromDate.HasValue) q = q.Where(j => j.JournalDate >= fromDate);
         if (toDate.HasValue) q = q.Where(j => j.JournalDate <= toDate);
         return await q.CountAsync();
@@ -132,6 +142,9 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
 
         if (!await IsJournalBalancedAsync(journal.JournalId, tenantId)) return false;
 
+        await PeriodGuard.EnsureOpenAsync(_db, tenantId, journal.JournalDate, CanBackdate);
+        await EnsurePostableAccountsAsync(journal.JournalId, tenantId);
+
         if (_settings != null)
         {
             var requirePeriodRaw = await _settings.GetValueAsync(SettingsCatalog.RequireOpenPeriodKey);
@@ -157,22 +170,10 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
             throw new ERP.Shared.Exceptions.ValidationException(
                 "Journal exceeds active budget for one or more accounts (finance.enforceBudget).");
 
-        // When the tenant has Active fiscal years, journal date must fall in one.
-        var hasActiveFy = await _db.FiscalYears.AnyAsync(f =>
-            f.TenantId == tenantId && f.Status == "Active");
-        if (hasActiveFy)
-        {
-            var d = journal.JournalDate.Date;
-            var fy = await _db.FiscalYears
-                .Where(f => f.TenantId == tenantId
-                    && f.Status == "Active"
-                    && f.StartDate <= d
-                    && f.EndDate >= d)
-                .OrderByDescending(f => f.StartDate)
-                .FirstOrDefaultAsync();
-            if (fy == null) return false;
-            journal.FinancialYearId = fy.FiscalYearId;
-        }
+        // Every posting must fall inside an open fiscal year (FIN-007).
+        journal.FinancialYearId = await RequireFiscalYearAsync(tenantId, journal.JournalDate);
+        // FIN-009: posted journals get the next running number of the "Journals" series, by fiscal year.
+        journal.JournalNumber = await DocumentNumberService.NextForTenantAsync(_db, tenantId, JournalSequenceKey, journal.JournalDate);
 
         journal.Status = "Posted";
         journal.PostedAt = DateTime.UtcNow;
@@ -188,25 +189,25 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
         var journal = await GetByIdAsync(journalId, tenantId);
         if (journal == null) return false;
         if (!string.Equals(journal.Status, "Posted", StringComparison.OrdinalIgnoreCase)) return false;
-
-        journal.Status = "Draft";
-        journal.PostedAt = null;
-        journal.PostedBy = null;
-        journal.ApprovedAt = null;
-        journal.ApprovedBy = null;
-        journal.FinancialYearId = null;
-        journal.IsLocked = false;
-        journal.UpdatedBy = unpostedBy.ToString();
-        journal.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync();
-        return true;
+        // Posted entries are final: the only way back is a reversal, which leaves both entries on record.
+        throw new ValidationException("A posted journal can't be unposted. Reverse it instead.");
     }
 
-    public async Task<bool> ReverseJournalAsync(Guid journalId, Guid tenantId, Guid reversedBy, string? reversalReason = null)
+    public const string JournalSequenceKey = "finance.journal";
+
+    private Task<Guid> RequireFiscalYearAsync(Guid tenantId, DateTime date) =>
+        PeriodGuard.RequireFiscalYearAsync(_db, tenantId, date);
+
+    public async Task<bool> ReverseJournalAsync(Guid journalId, Guid tenantId, Guid reversedBy, string? reversalReason = null, DateTime? reversalDate = null)
     {
         var original = await GetByIdAsync(journalId, tenantId);
         if (original == null) return false;
         if (!string.Equals(original.Status, "Posted", StringComparison.OrdinalIgnoreCase)) return false;
+        var revDate = (reversalDate ?? DateTime.UtcNow).Date;
+        if (revDate < original.JournalDate.Date)
+            throw new ValidationException("A reversal cannot be dated before the journal it reverses.");
+        await PeriodGuard.EnsureOpenAsync(_db, tenantId, revDate, CanBackdate);
+        var revYear = await RequireFiscalYearAsync(tenantId, revDate);
 
         var entries = (await GetEntriesByJournalIdAsync(original.JournalId, tenantId)).ToList();
         if (entries.Count == 0) return false;
@@ -219,7 +220,8 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
             TenantId = tenantId,
             JournalType = original.JournalType,
             ReferenceNo = $"REV-{original.JournalNumber}",
-            JournalDate = DateTime.UtcNow.Date,
+            JournalDate = revDate,
+            FinancialYearId = revYear,
             Description = string.IsNullOrWhiteSpace(reversalReason)
                 ? $"Reversal of {original.JournalNumber}"
                 : $"Reversal of {original.JournalNumber}: {reversalReason}",
@@ -228,7 +230,7 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
             TotalDebit = original.TotalCredit,
             TotalCredit = original.TotalDebit,
             Status = "Posted",
-            JournalNumber = $"JV-REV-{DateTime.UtcNow:yyyyMMdd}-{revId:N}"[..24].ToUpperInvariant(),
+            JournalNumber = await DocumentNumberService.NextForTenantAsync(_db, tenantId, JournalSequenceKey, revDate),
             ReversedFromJournalId = original.JournalId != Guid.Empty ? original.JournalId : original.Id,
             PostedAt = DateTime.UtcNow,
             PostedBy = reversedBy,
@@ -238,12 +240,21 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
         };
         _db.Journals.Add(reversal);
 
+        var splits = await _db.JournalEntryAnalytics.AsNoTracking()
+            .Where(a => a.TenantId == tenantId && a.JournalId == original.JournalId).ToListAsync();
         foreach (var e in entries)
         {
+            var revLineId = Guid.NewGuid();
+            foreach (var split in splits.Where(a => a.EntryId == e.EntryId))
+                _db.JournalEntryAnalytics.Add(new JournalEntryAnalytic
+                {
+                    TenantId = tenantId, JournalId = revId, EntryId = revLineId,
+                    Dimension = split.Dimension, TargetId = split.TargetId, Percentage = split.Percentage
+                });
             _db.JournalEntries.Add(new JournalEntry
             {
-                Id = Guid.NewGuid(),
-                EntryId = Guid.NewGuid(),
+                Id = revLineId,
+                EntryId = revLineId,
                 JournalId = revId,
                 TenantId = tenantId,
                 AccountId = e.AccountId,
@@ -254,7 +265,7 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
                 Narration = $"Reversal: {e.Narration}",
                 EntityReferenceTable = "Journal",
                 EntityReferenceId = original.JournalId,
-                EntryDate = DateTime.UtcNow,
+                EntryDate = revDate,
                 Reference = original.JournalNumber,
                 CreatedAt = DateTime.UtcNow,
                 CreatedBy = reversedBy
@@ -266,6 +277,25 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
         original.UpdatedBy = reversedBy.ToString();
         await _db.SaveChangesAsync();
         return true;
+    }
+
+    private bool CanBackdate => _caller?.CanBackdate == true;
+
+    /// <summary>Every line must hit an active posting account (not a group, not deactivated).</summary>
+    private async Task EnsurePostableAccountsAsync(Guid journalId, Guid tenantId)
+    {
+        var accountIds = await _db.JournalEntries.AsNoTracking()
+            .Where(e => e.JournalId == journalId).Select(e => e.AccountId).Distinct().ToListAsync();
+        if (accountIds.Count == 0) return;
+        var bad = await _db.ChartOfAccounts.AsNoTracking()
+            .Where(a => a.TenantId == tenantId && accountIds.Contains(a.AccountId)
+                && (!a.IsActive || !a.IsPostingAllowed
+                    || _db.ChartOfAccounts.Any(c => c.TenantId == tenantId && c.ParentAccountId == a.AccountId && c.IsActive)))
+            .Select(a => a.AccountCode + " " + a.AccountName)
+            .ToListAsync();
+        if (bad.Count > 0)
+            throw new ValidationException(
+                "These accounts are groups or inactive and cannot receive postings: " + string.Join(", ", bad));
     }
 
     public async Task<IEnumerable<JournalEntry>> GetEntriesByJournalIdAsync(Guid journalId, Guid tenantId)
@@ -334,7 +364,7 @@ public class ApplicationJournalRepositoryAdapter : IJournalRepository
         var q = from e in _db.JournalEntries
                 join j in _db.Journals on e.JournalId equals j.JournalId
                 where e.AccountId == accountId
-                      && j.Status == "Posted"
+                      && JournalStatuses.InLedger.Contains(j.Status)
                 select e;
         if (tenantId != Guid.Empty) q = q.Where(e => e.TenantId == tenantId);
         if (fromDate.HasValue) q = q.Where(e => e.EntryDate >= fromDate);

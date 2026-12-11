@@ -92,7 +92,7 @@ public class VendorMapper
             BankName = dto.BankName,
             AccountNumber = dto.AccountNumber,
             IBAN = dto.IBAN,
-            SWIFTCode = dto.SWIFTCode,
+            SWIFTCode = !string.IsNullOrWhiteSpace(dto.SwiftCode) ? dto.SwiftCode : dto.SWIFTCode ?? string.Empty,
             Currency = dto.Currency,
             IsPrimary = dto.IsPrimary,
             CreatedBy = createdBy

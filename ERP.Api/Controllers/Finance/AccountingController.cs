@@ -59,7 +59,7 @@ public class AccountingController : ERP.Api.Abstractions.ControllerBase
         return Ok(new { seeded = count });
     }
 
-    [HttpGet("chart-of-accounts/{id}")]
+    [HttpGet("chart-of-accounts/{id:guid}")]
     [ProducesResponseType(typeof(ChartOfAccountDto), OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> GetChartOfAccountById(Guid id)
     {
@@ -82,7 +82,7 @@ public class AccountingController : ERP.Api.Abstractions.ControllerBase
         return CreatedAtAction(nameof(GetChartOfAccountById), new { id }, new { id });
     }
 
-    [HttpPut("chart-of-accounts/{id}")]
+    [HttpPut("chart-of-accounts/{id:guid}")]
     [ProducesResponseType(OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> UpdateChartOfAccount(Guid id, [FromBody] UpdateChartOfAccountDto dto)
     {
@@ -97,7 +97,7 @@ public class AccountingController : ERP.Api.Abstractions.ControllerBase
         return result != Guid.Empty ? Ok(new { id = result }) : NotFound();
     }
 
-    [HttpDelete("chart-of-accounts/{id}")]
+    [HttpDelete("chart-of-accounts/{id:guid}")]
     [ProducesResponseType(OpenApiResponseTypes.NoContent)]
     public async Task<IActionResult> DeleteChartOfAccount(Guid id)
     {

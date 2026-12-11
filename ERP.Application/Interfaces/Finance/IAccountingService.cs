@@ -13,6 +13,13 @@ public interface IAccountingService
         Guid tenantId, string? accountType = null, bool? isActive = null,
         int? level = null, Guid? parentAccountId = null, bool? postingOnly = null);
     Task<int> SeedDefaultChartOfAccountsAsync(Guid tenantId, Guid userId);
+    Task<ChartOfAccountDeleteCheckDto> CheckChartOfAccountDeleteAsync(Guid accountId, Guid tenantId);
+    Task<bool> SetChartOfAccountStatusAsync(Guid accountId, bool isActive, Guid tenantId, Guid userId);
+    Task<bool> ReorderChartOfAccountsAsync(ReorderChartOfAccountsDto dto, Guid tenantId, Guid userId);
+    Task<AccountTransactionsReportDto?> GetAccountTransactionsAsync(Guid accountId, Guid tenantId, DateTime? fromDate, DateTime? toDate, bool includeSubAccounts = true, string? subledger = null);
+    Task<IEnumerable<GlSummaryNodeDto>> GetGlSummaryAsync(Guid tenantId, DateTime? fromDate, DateTime? toDate);
+    /// <summary>Error text when a manual journal touches a control account, else null.</summary>
+    Task<string?> CheckManualJournalAccountsAsync(IEnumerable<Guid> accountIds, Guid tenantId, Guid? allowedCashOrBank = null);
 
     // Journals
     /// <summary>Last-used cash/bank account and cost center for typed voucher entry.</summary>
@@ -23,7 +30,9 @@ public interface IAccountingService
     Task<Guid> RejectJournalAsync(Guid journalId, Guid tenantId, Guid rejectedBy, string? reason = null);
     Task<Guid> PostJournalAsync(Guid journalId, Guid tenantId, Guid postedBy, bool allowPostWithoutApprove = true);
     Task<Guid> UnpostJournalAsync(Guid journalId, Guid tenantId, Guid unpostedBy);
-    Task<Guid> ReverseJournalAsync(Guid journalId, Guid tenantId, Guid reversedBy, string? reversalReason = null);
+    Task<Guid> ReverseJournalAsync(Guid journalId, Guid tenantId, Guid reversedBy, string? reversalReason = null, DateTime? reversalDate = null);
+    /// <summary>Journals a business document produced (and their reversals), newest first.</summary>
+    Task<IReadOnlyList<JournalSourceLinkDto>> GetJournalsForSourceAsync(string sourceTable, Guid sourceId, Guid tenantId);
     Task<JournalDto?> GetJournalByIdAsync(Guid journalId, Guid tenantId);
     Task<(IEnumerable<JournalDto> Journals, int TotalCount)> SearchJournalsAsync(JournalQuery query);
 

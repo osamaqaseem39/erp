@@ -10,9 +10,10 @@ public class UpdateSalesInvoiceValidator : BaseValidator<UpdateSalesInvoiceDto>
         RuleFor(x => x.Id)
             .NotEmpty().WithMessage("ID is required");
 
+        // Blank keeps the invoice's existing number.
         RuleFor(x => x.InvoiceNumber)
-            .NotEmpty().WithMessage("Invoice number is required")
-            .MaximumLength(50).WithMessage("Invoice number cannot exceed 50 characters");
+            .MaximumLength(50).WithMessage("Invoice number cannot exceed 50 characters")
+            .When(x => !string.IsNullOrEmpty(x.InvoiceNumber));
 
         RuleFor(x => x.CustomerId)
             .NotEmpty().WithMessage("Customer ID is required");

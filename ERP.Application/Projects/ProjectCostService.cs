@@ -1,3 +1,4 @@
+using ERP.Domain.Finance;
 using ERP.Infrastructure.Database;
 using ERP.Infrastructure.Repositories.Projects;
 using ERP.Shared.DTOs.Projects;
@@ -82,7 +83,7 @@ public class ProjectCostService : IProjectCostService
             from e in _db.JournalEntries.AsNoTracking()
             join j in _db.Journals.AsNoTracking() on e.JournalId equals j.Id
             where e.TenantId == tenantId && e.ProjectId == projectId && e.Debit > 0
-                  && j.Status == "Posted"
+                  && JournalStatuses.InLedger.Contains(j.Status)
             select e.Debit
         ).SumAsync(d => (decimal?)d) ?? 0m;
 

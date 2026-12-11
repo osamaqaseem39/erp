@@ -4,6 +4,44 @@ Append-only session notes for agents and humans. Do not rewrite history; add a n
 
 ---
 
+## 2026-11-20 — WP 2.2 permission-filtered shell DONE
+
+- `can` / `canModule` / `canResource` / `canResourceAction` with camelCase + API base-path matching (UI module ≠ route module).
+- AppShell, CommandPalette, Dashboard, ModuleOverview, App routes, ResourcePage create/edit/delete/actions gated.
+- Tests: `permissions.test.ts` narrow-role matrix. `npm test` 22 pass; `npm run build` ok. Nested commit `4374d75`.
+
+## 2026-10-21 — WP 2.1 frontend-new coverage DONE
+
+- Refreshed `FRONTEND_NEW_COVERAGE.md` for GL posts, tax writers, GRN/landed-cost/budgets.
+- Verified `frontend-new` `npm run build` (tsc -b + vite). Nested commit `1e1acbc`.
+
+## 2026-10-21 — WP 1.7 TaxTransactions + Phase 1 exit PASS
+
+- Added `TaxTransactionService` (idempotent document tax rows; resolves TaxCode by rate/first active).
+- Wired Invoice/Bill post and FinanceGap credit/debit memo post. DI registered.
+- Tests: TaxTransactionWriteTests. Phase 1 WPs 1.1–1.7 complete.
+
+## 2026-10-21 — WP 1.5 settings toggles DONE
+
+- Confirmed wiring: requireBin, threeWayMatch, allowUnpost, enforceBudget, requireOpenPeriod.
+- SMB-safe catalog default: `procurement.threeWayMatch` → false.
+- Tests: `SettingsToggleTests` on/off for bin, 3WM, open period; existing Unpost + BudgetLifecycle cover allowUnpost/enforceBudget.
+
+## 2026-10-21 — WP 1.4 single stock writer DONE
+
+- Hardened `StockService` Create/Update/Delete: no free-set of on-hand/reserved; delete only when both zero.
+- Quantity moves remain Receive/Issue/Adjust/Reserve/Transfer only. GraphQL Add/Update/Delete follow same rules.
+- Tests: `SingleStockWriterTests` (behaviour + Application source probe); GraphQL stock balance tests updated. Wave2 O2C/P2P + MFG/kit still green.
+
+## 2026-10-21 — WP 1.3 transitions + FIX-5/6 DONE
+
+- ExpenseClaim + ProjectTimesheet: `DocumentWorkflow` maps; FIX-6 blocks creator approve.
+- QualityCheck Pass/Fail: FIX-6 + transition map.
+- LandedCost Post via CanTransition; Draft-only Delete. StockAdjustment Draft-only Delete.
+- ProductionOrder Create forces Draft (Released only from SO line); Update ignores Status.
+- FinanceGap fund/credit/debit Post via Draft→Posted map; advance apply rejects FullyApplied/Cancelled and sets PartiallyApplied.
+- Tests: Fix5Fix6WorkflowTests (ExpenseClaim/Timesheet/LandedCost); ProjectEntityDepth + ManufacturingGaps use separate approver. Wave2 O2C/P2P + Fix5Fix6 green (20). Release build 0 errors.
+
 ## 2026-10-21 — WP 1.2 tenant fail-closed DONE
 
 - Applied audit top targets: StockTransfer, ProductionOrder Create, BOM mutations, Report create/schedule/cancel, Brand/Location/Kit/Reservation/CycleCount, Training/Benefits Create, Invoice Void, Payment untenanted overloads → fail-closed, WarehouseController RequireTenantId on all actions.

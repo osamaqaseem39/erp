@@ -2,6 +2,7 @@ using ERP.Application.Interfaces.Core;
 using ERP.Domain.Core;
 using ERP.Infrastructure.Repositories.Core;
 using ERP.Shared.DTOs.Core;
+using ERP.Shared.Exceptions;
 
 namespace ERP.Application.Core;
 
@@ -11,15 +12,19 @@ public class FiscalYearService : IFiscalYearService
 
     public FiscalYearService(IFiscalYearRepository repo) => _repo = repo;
 
+    private static ValidationException OverlapError() =>
+        ValidationException.ForField("startDate", "These dates overlap an existing fiscal year. Pick dates outside every other year.");
+
     public async Task<Guid> CreateAsync(CreateFiscalYearDto dto, Guid tenantId, Guid userId)
     {
         if (tenantId == Guid.Empty) return Guid.Empty;
-        if (string.IsNullOrWhiteSpace(dto.Name)) return Guid.Empty;
+        if (string.IsNullOrWhiteSpace(dto.Name)) throw ValidationException.ForField("name", "Enter a name for the fiscal year.");
 
         var start = dto.StartDate.Date;
         var end = dto.EndDate.Date;
-        if (end < start) return Guid.Empty;
-        if (await _repo.HasOverlapAsync(tenantId, start, end)) return Guid.Empty;
+        if (end < start) throw ValidationException.ForField("endDate", "The end date must be on or after the start date.");
+        // QA ORG-008: say which rule failed and which field to fix.
+        if (await _repo.HasOverlapAsync(tenantId, start, end)) throw OverlapError();
 
         var status = NormalizeStatus(dto.Status) ?? "Active";
         var id = Guid.NewGuid();
@@ -47,8 +52,8 @@ public class FiscalYearService : IFiscalYearService
 
         var start = dto.StartDate?.Date ?? entity.StartDate;
         var end = dto.EndDate?.Date ?? entity.EndDate;
-        if (end < start) return Guid.Empty;
-        if (await _repo.HasOverlapAsync(tenantId, start, end, entity.FiscalYearId)) return Guid.Empty;
+        if (end < start) throw ValidationException.ForField("endDate", "The end date must be on or after the start date.");
+        if (await _repo.HasOverlapAsync(tenantId, start, end, entity.FiscalYearId)) throw OverlapError();
 
         if (!string.IsNullOrWhiteSpace(dto.Name)) entity.Name = dto.Name.Trim();
         entity.StartDate = start;

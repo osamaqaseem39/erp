@@ -14,10 +14,54 @@ public class TenantGuardTests
     private static readonly Guid Theirs = Guid.NewGuid();
     private readonly string _dbName = Guid.NewGuid().ToString();
 
+    private static readonly Guid MyCompany = Guid.NewGuid();
+
     private ERPDbContext Db(Guid? tenant, bool superAdmin = false) => new(new DbContextOptionsBuilder<ERPDbContext>()
         .UseInMemoryDatabase(_dbName)
         .AddInterceptors(new TenantGuardInterceptor(new Request(tenant, superAdmin)))
         .Options);
+
+    [Fact]
+    public async Task OwnersCanEditInventorySetupRows()
+    {
+        // INV-003: UnitOfMeasure (and 12 other entities) re-declared TenantId with `new`, so the guard saw an
+        // empty tenant and refused every edit with 403.
+        Guid id;
+        await using (var db = Db(Mine))
+        {
+            var unit = new ERP.Domain.SCM.UnitOfMeasure { UnitCode = "PCS", UnitName = "Pieces", Name = "Pieces" };
+            db.Add(unit);
+            await db.SaveChangesAsync();
+            id = unit.Id;
+            Assert.Equal(Mine, unit.TenantId);
+        }
+        await using (var db = Db(Mine))
+        {
+            var unit = await db.UnitsOfMeasure.SingleAsync(u => u.Id == id);
+            unit.Symbol = "pcs";
+            await db.SaveChangesAsync();
+        }
+        await using (var db = Db(Theirs))
+        {
+            (await db.UnitsOfMeasure.SingleAsync(u => u.Id == id)).Symbol = "x";
+            await Assert.ThrowsAsync<ForbiddenException>(() => db.SaveChangesAsync());
+        }
+    }
+
+    [Fact]
+    public async Task NewRowsWithoutACompanyGetTheCallersCompany()
+    {
+        // INV-001: the category form sends no companyId and the column is NOT NULL.
+        await using var db = Db(Mine);
+        var category = new ERP.Domain.SCM.ItemCategory { CategoryCode = "FG", CategoryName = "Finished goods", Name = "Finished goods" };
+        var other = Guid.NewGuid();
+        var given = new ERP.Domain.SCM.ItemCategory { CategoryCode = "RM", CategoryName = "Raw", Name = "Raw", CompanyId = other };
+        db.AddRange(category, given);
+        await db.SaveChangesAsync();
+
+        Assert.Equal(MyCompany, category.CompanyId);
+        Assert.Equal(other, given.CompanyId); // an explicit company is kept
+    }
 
     private static Customer NewCustomer(Guid tenant) => new() { TenantId = tenant, CustomerCode = "C-1", CustomerName = "Acme", CompanyName = "Acme" };
 
@@ -103,5 +147,6 @@ public class TenantGuardTests
         public string? IpAddress => null;
         public string? UserAgent => null;
         public bool IsSuperAdmin => superAdmin;
+        public Guid? CompanyId => MyCompany;
     }
 }

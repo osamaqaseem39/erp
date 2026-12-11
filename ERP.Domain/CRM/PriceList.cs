@@ -9,4 +9,5 @@ public class PriceList : BaseEntity
     public DateTime ValidFrom { get; set; }
     public DateTime? ValidTo { get; set; }
     public bool IsDefault { get; set; }
+    public string CurrencyCode { get; set; } = "PKR";
 }

@@ -16,18 +16,29 @@ public class RoleRepository : IRoleRepository
 
     public async Task<Role?> GetByIdAsync(Guid id, Guid tenantId)
     {
-        return await _context.Roles
+        var role = await _context.Roles
             .Include(r => r.RolePermissions)
             .ThenInclude(rp => rp.Permission)
             .FirstOrDefaultAsync(r => r.Id == id && r.TenantId == tenantId);
+        return role == null ? null : WithName(role);
     }
 
     public async Task<IEnumerable<Role>> GetAllAsync(Guid tenantId)
     {
-        return await _context.Roles
+        // Name is not mapped (the column is RoleName), so it can't be used in SQL.
+        var roles = await _context.Roles
             .Where(r => r.TenantId == tenantId)
-            .OrderBy(r => r.Name)
+            .OrderBy(r => r.RoleName)
             .ToListAsync();
+        foreach (var r in roles) WithName(r);
+        return roles;
+    }
+
+    /// <summary>Fills the app-layer Name alias from the stored RoleName.</summary>
+    private static Role WithName(Role role)
+    {
+        if (string.IsNullOrWhiteSpace(role.Name)) role.Name = role.RoleName;
+        return role;
     }
 
     public async Task<Role> CreateAsync(Role entity)
@@ -66,15 +77,19 @@ public class RoleRepository : IRoleRepository
 
     public async Task<Role?> GetByNameAsync(string name, Guid tenantId)
     {
-        return await _context.Roles
+        var role = await _context.Roles
             .FirstOrDefaultAsync(r => r.TenantId == tenantId && r.RoleName == name);
+        return role == null ? null : WithName(role);
     }
 
     public async Task<IEnumerable<Role>> GetActiveAsync(Guid tenantId)
     {
-        return await _context.Roles
+        var roles = await _context.Roles
             .Where(r => r.TenantId == tenantId && r.IsActive)
+            .OrderBy(r => r.RoleName)
             .ToListAsync();
+        foreach (var r in roles) WithName(r);
+        return roles;
     }
 
     public async Task<bool> AssignPermissionsAsync(Guid roleId, IEnumerable<Guid> permissionIds, Guid tenantId)

@@ -56,6 +56,12 @@ public class BankController : ERP.Api.Abstractions.ControllerBase
         return Ok(banks);
     }
 
+    /// <summary>All bank accounts for the tenant (registered before GET {id} so "accounts" is not read as an id).</summary>
+    [HttpGet("accounts")]
+    [ProducesResponseType(typeof(IEnumerable<BankAccountDto>), OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> GetAllBankAccounts()
+        => Ok(await _service.GetAllBankAccountsAsync(HttpContext.RequireTenantId()));
+
     [HttpGet("{id}/accounts")]
     [ProducesResponseType(typeof(IEnumerable<BankAccountDto>), OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> GetBankAccounts(Guid id)

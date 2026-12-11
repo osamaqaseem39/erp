@@ -3,13 +3,14 @@ using ERP.Application.Interfaces.Finance;
 using ERP.Domain.Finance;
 using ERP.Infrastructure.Database;
 using ERP.Shared.DTOs.Finance;
+using ERP.Shared.Exceptions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ERP.Application.Finance;
 
 public class AccountingService : IAccountingService
 {
-    private const int DefaultMaxDepth = 4;
+    private const int DefaultMaxDepth = 10;
 
     private readonly IJournalRepository _journals;
     private readonly IChartOfAccountRepository _accounts;
@@ -30,21 +31,24 @@ public class AccountingService : IAccountingService
 
     public async Task<Guid> AddChartOfAccountAsync(CreateChartOfAccountDto dto, Guid tenantId, Guid userId)
     {
-        if (string.IsNullOrWhiteSpace(dto.AccountCode) || string.IsNullOrWhiteSpace(dto.AccountName))
-            return Guid.Empty;
+        if (string.IsNullOrWhiteSpace(dto.AccountName))
+            throw ValidationException.ForField("accountName", "Name is required.");
 
-        var code = dto.AccountCode.Trim();
-        var existing = await _accounts.GetByAccountCodeAsync(code, tenantId);
-        if (existing != null) return Guid.Empty;
-
-        int level = 1;
+        var all = (await _accounts.GetAllAsync(tenantId)).ToList();
+        ChartOfAccount? parent = null;
         if (dto.ParentAccountId.HasValue && dto.ParentAccountId != Guid.Empty)
-        {
-            var parent = await _accounts.GetByIdAsync(dto.ParentAccountId.Value, tenantId);
-            if (parent == null) return Guid.Empty;
-            level = await ComputeLevelAsync(parent, tenantId) + 1;
-            if (level > DefaultMaxDepth) return Guid.Empty;
-        }
+            parent = all.FirstOrDefault(a => a.AccountId == dto.ParentAccountId.Value)
+                ?? throw ValidationException.ForField("parentAccountId", "Parent group not found.");
+        var accountType = string.IsNullOrWhiteSpace(dto.AccountType) ? parent?.AccountType ?? "Asset" : dto.AccountType.Trim();
+        if (!IsValidControlType(dto.ControlType)) throw ValidationException.ForField("controlType", "Unknown control type.");
+        if (!IsValidNormalBalance(dto.NormalBalance)) throw ValidationException.ForField("normalBalance", "Normal balance must be Debit or Credit.");
+        await CheckParentAsync(parent, null, accountType, all, tenantId);
+        CheckSingleControl(dto.ControlType, accountType, null, all);
+
+        // Codes are permanent: a blank code is generated from the parent (parent code + next sequence).
+        var code = string.IsNullOrWhiteSpace(dto.AccountCode) ? NextAccountCode(parent, all) : dto.AccountCode.Trim();
+        if (all.Any(a => string.Equals(a.AccountCode, code, StringComparison.OrdinalIgnoreCase)))
+            throw ValidationException.ForField("accountCode", $"Code {code} is already used.");
 
         var id = Guid.NewGuid();
         var entity = new ChartOfAccount
@@ -54,7 +58,10 @@ public class AccountingService : IAccountingService
             TenantId = tenantId,
             AccountCode = code,
             AccountName = dto.AccountName.Trim(),
-            AccountType = string.IsNullOrWhiteSpace(dto.AccountType) ? "Asset" : dto.AccountType.Trim(),
+            AccountType = accountType,
+            NormalBalance = NormalizeBalance(dto.NormalBalance) ?? DefaultNormalBalance(accountType),
+            ControlType = string.IsNullOrWhiteSpace(dto.ControlType) ? null : dto.ControlType.Trim(),
+            SortOrder = all.Where(a => a.ParentAccountId == parent?.AccountId).Select(a => a.SortOrder).DefaultIfEmpty(0).Max() + 1,
             ParentAccountId = dto.ParentAccountId == Guid.Empty ? null : dto.ParentAccountId,
             CurrencyCode = dto.CurrencyCode ?? "USD",
             Remarks = dto.Remarks,
@@ -72,33 +79,58 @@ public class AccountingService : IAccountingService
         var id = dto.AccountId ?? dto.Id;
         var entity = await _accounts.GetByIdAsync(id, tenantId);
         if (entity == null) return Guid.Empty;
+        var all = (await _accounts.GetAllAsync(tenantId)).ToList();
+        var hasPostings = await HasPostingsAsync(entity.AccountId, tenantId);
 
+        if (!IsValidControlType(dto.ControlType)) throw ValidationException.ForField("controlType", "Unknown control type.");
+        if (!IsValidNormalBalance(dto.NormalBalance)) throw ValidationException.ForField("normalBalance", "Normal balance must be Debit or Credit.");
         if (!string.IsNullOrWhiteSpace(dto.AccountCode)
             && !string.Equals(dto.AccountCode.Trim(), entity.AccountCode, StringComparison.OrdinalIgnoreCase))
         {
-            var clash = await _accounts.GetByAccountCodeAsync(dto.AccountCode.Trim(), tenantId);
-            if (clash != null && clash.AccountId != entity.AccountId) return Guid.Empty;
+            if (hasPostings) throw ValidationException.ForField("accountCode", "The code can't change once the account has postings.");
+            if (all.Any(a => a.AccountId != entity.AccountId && string.Equals(a.AccountCode, dto.AccountCode.Trim(), StringComparison.OrdinalIgnoreCase)))
+                throw ValidationException.ForField("accountCode", $"Code {dto.AccountCode.Trim()} is already used.");
             entity.AccountCode = dto.AccountCode.Trim();
         }
 
-        if (!string.IsNullOrWhiteSpace(dto.AccountName)) entity.AccountName = dto.AccountName.Trim();
-        if (!string.IsNullOrWhiteSpace(dto.AccountType)) entity.AccountType = dto.AccountType.Trim();
-        if (dto.Remarks != null) entity.Remarks = dto.Remarks;
-        if (dto.ParentAccountId.HasValue)
+        var newType = string.IsNullOrWhiteSpace(dto.AccountType) ? entity.AccountType : dto.AccountType.Trim();
+        if (!string.Equals(newType, entity.AccountType, StringComparison.OrdinalIgnoreCase))
         {
-            if (dto.ParentAccountId == entity.AccountId) return Guid.Empty;
-            if (dto.ParentAccountId != Guid.Empty)
-            {
-                var parent = await _accounts.GetByIdAsync(dto.ParentAccountId.Value, tenantId);
-                if (parent == null) return Guid.Empty;
-                var newLevel = await ComputeLevelAsync(parent, tenantId) + 1;
-                if (newLevel > DefaultMaxDepth) return Guid.Empty;
-            }
-            entity.ParentAccountId = dto.ParentAccountId == Guid.Empty ? null : dto.ParentAccountId;
+            if (hasPostings) throw ValidationException.ForField("accountType", "The type can't change once the account has postings.");
+            if (all.Any(a => a.ParentAccountId == entity.AccountId))
+                throw ValidationException.ForField("accountType", "Change the type of the sub-accounts first, or move them out.");
+        }
+        var newParentId = dto.ParentAccountId.HasValue
+            ? (dto.ParentAccountId == Guid.Empty ? null : dto.ParentAccountId)
+            : entity.ParentAccountId;
+        if (newParentId != entity.ParentAccountId || !string.Equals(newType, entity.AccountType, StringComparison.OrdinalIgnoreCase))
+        {
+            var parent = newParentId == null ? null : all.FirstOrDefault(a => a.AccountId == newParentId)
+                ?? throw ValidationException.ForField("parentAccountId", "Parent group not found.");
+            await CheckParentAsync(parent, entity, newType, all, tenantId);
+        }
+        var newControl = dto.ControlType == null ? entity.ControlType : (string.IsNullOrWhiteSpace(dto.ControlType) ? null : dto.ControlType.Trim());
+        if (!string.Equals(newControl, entity.ControlType, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(newType, entity.AccountType, StringComparison.OrdinalIgnoreCase)
+            || (dto.IsActive == true && !entity.IsActive))
+            CheckSingleControl(newControl, newType, entity.AccountId, all);
+        if (dto.IsActive == false && entity.IsActive) await CheckCanDeactivateAsync(entity, all, tenantId);
+        if (dto.IsActive == true && !entity.IsActive) CheckCanActivate(entity, all);
+
+        if (!string.IsNullOrWhiteSpace(dto.AccountName)) entity.AccountName = dto.AccountName.Trim();
+        entity.AccountType = newType;
+        if (dto.Remarks != null) entity.Remarks = dto.Remarks;
+        if (newParentId != entity.ParentAccountId)
+        {
+            entity.ParentAccountId = newParentId;
+            entity.SortOrder = all.Where(a => a.ParentAccountId == newParentId && a.AccountId != entity.AccountId)
+                .Select(a => a.SortOrder).DefaultIfEmpty(0).Max() + 1;
         }
         if (dto.CurrencyCode != null) entity.CurrencyCode = dto.CurrencyCode;
         if (dto.IsActive.HasValue) entity.IsActive = dto.IsActive.Value;
         if (dto.IsPostingAllowed.HasValue) entity.IsPostingAllowed = dto.IsPostingAllowed.Value;
+        if (dto.NormalBalance != null) entity.NormalBalance = NormalizeBalance(dto.NormalBalance) ?? DefaultNormalBalance(entity.AccountType);
+        if (dto.ControlType != null) entity.ControlType = string.IsNullOrWhiteSpace(dto.ControlType) ? null : dto.ControlType.Trim();
         entity.UpdatedBy = userId.ToString();
         entity.UpdatedAt = DateTime.UtcNow;
 
@@ -107,7 +139,407 @@ public class AccountingService : IAccountingService
     }
 
     public async Task<bool> DeleteChartOfAccountAsync(Guid accountId, Guid tenantId)
-        => await _accounts.DeleteAsync(accountId, tenantId);
+    {
+        var check = await CheckChartOfAccountDeleteAsync(accountId, tenantId);
+        if (!check.CanDelete) return false;
+        return await _accounts.DeleteAsync(accountId, tenantId);
+    }
+
+    /// <summary>Delete is allowed only with no postings, no children and no subledger links. The UI asks first.</summary>
+    public async Task<ChartOfAccountDeleteCheckDto> CheckChartOfAccountDeleteAsync(Guid accountId, Guid tenantId)
+    {
+        var result = new ChartOfAccountDeleteCheckDto();
+        var entity = await _accounts.GetByIdAsync(accountId, tenantId);
+        if (entity == null) { result.Reasons.Add("Account not found."); return result; }
+
+        var all = (await _accounts.GetAllAsync(tenantId)).ToList();
+        var children = all.Count(a => a.ParentAccountId == accountId);
+        if (children > 0) result.Reasons.Add($"Has {children} child account(s).");
+
+        if (_db != null)
+        {
+            var links = await _db.ChartOfAccounts.AsNoTracking()
+                .Where(a => a.AccountId == accountId && a.TenantId == tenantId)
+                .Select(a => new
+                {
+                    Postings = a.JournalEntries.Count(),
+                    Banks = a.BankAccounts.Count(),
+                    Assets = a.FixedAssets.Count(),
+                    Budgets = a.Budgets.Count(),
+                    Taxes = a.TaxCodes.Count(),
+                    Lines = a.InvoiceLines.Count() + a.BillLines.Count(),
+                })
+                .FirstOrDefaultAsync();
+            if (links != null)
+            {
+                if (links.Postings > 0) result.Reasons.Add($"Has {links.Postings} journal posting(s). Deactivate it instead.");
+                if (links.Banks > 0) result.Reasons.Add("Linked to a bank account.");
+                if (links.Assets > 0) result.Reasons.Add("Linked to fixed assets.");
+                if (links.Budgets > 0) result.Reasons.Add("Used in budgets.");
+                if (links.Taxes > 0) result.Reasons.Add("Used by tax codes.");
+                if (links.Lines > 0) result.Reasons.Add("Used on invoice or bill lines.");
+            }
+            if (await _db.Set<AccountDefault>().AsNoTracking().AnyAsync(d => d.TenantId == tenantId && d.AccountId == accountId))
+                result.Reasons.Add("Set as an account default.");
+        }
+
+        result.CanDelete = result.Reasons.Count == 0;
+        return result;
+    }
+
+    public async Task<bool> SetChartOfAccountStatusAsync(Guid accountId, bool isActive, Guid tenantId, Guid userId)
+    {
+        var entity = await _accounts.GetByIdAsync(accountId, tenantId);
+        if (entity == null) return false;
+        if (entity.IsActive == isActive) return true;
+        var all = (await _accounts.GetAllAsync(tenantId)).ToList();
+        if (isActive) { CheckCanActivate(entity, all); CheckSingleControl(entity.ControlType, entity.AccountType, entity.AccountId, all); }
+        else await CheckCanDeactivateAsync(entity, all, tenantId);
+        entity.IsActive = isActive;
+        entity.UpdatedBy = userId.ToString();
+        entity.UpdatedAt = DateTime.UtcNow;
+        await _accounts.UpdateAsync(entity);
+        return true;
+    }
+
+    /// <summary>Sets SortOrder for siblings in the given order. All ids must share one parent.</summary>
+    public async Task<bool> ReorderChartOfAccountsAsync(ReorderChartOfAccountsDto dto, Guid tenantId, Guid userId)
+    {
+        if (dto.AccountIds.Count == 0) return false;
+        var all = (await _accounts.GetAllAsync(tenantId)).ToDictionary(a => a.AccountId);
+        if (dto.AccountIds.Any(id => !all.ContainsKey(id))) return false;
+        if (dto.AccountIds.Select(id => all[id].ParentAccountId).Distinct().Count() != 1) return false;
+        for (var i = 0; i < dto.AccountIds.Count; i++)
+        {
+            var a = all[dto.AccountIds[i]];
+            if (a.SortOrder == i + 1) continue;
+            a.SortOrder = i + 1;
+            a.UpdatedBy = userId.ToString();
+            a.UpdatedAt = DateTime.UtcNow;
+            await _accounts.UpdateAsync(a);
+        }
+        return true;
+    }
+
+    /// <summary>Chart tree with posted balances for the period, rolled up into parent groups.</summary>
+    public async Task<IEnumerable<GlSummaryNodeDto>> GetGlSummaryAsync(Guid tenantId, DateTime? fromDate, DateTime? toDate)
+    {
+        var accounts = (await _accounts.GetAllAsync(tenantId)).ToList();
+        var sums = new Dictionary<Guid, (decimal Dr, decimal Cr)>();
+        if (_db != null)
+        {
+            var q = _db.JournalEntries.AsNoTracking()
+                .Where(e => e.TenantId == tenantId && JournalStatuses.InLedger.Contains(e.Journal.Status));
+            if (fromDate.HasValue) { var f = fromDate.Value.Date; q = q.Where(e => e.Journal.JournalDate >= f); }
+            if (toDate.HasValue) { var t = toDate.Value.Date.AddDays(1); q = q.Where(e => e.Journal.JournalDate < t); }
+            sums = (await q.GroupBy(e => e.AccountId)
+                    .Select(g => new { g.Key, Dr = g.Sum(x => x.Debit), Cr = g.Sum(x => x.Credit) })
+                    .ToListAsync())
+                .ToDictionary(x => x.Key, x => (x.Dr, x.Cr));
+        }
+
+        var byParent = accounts.ToLookup(a => a.ParentAccountId);
+        GlSummaryNodeDto Build(ChartOfAccount a, int level)
+        {
+            var normal = a.NormalBalance ?? DefaultNormalBalance(a.AccountType);
+            var node = new GlSummaryNodeDto
+            {
+                AccountId = a.AccountId, ParentAccountId = a.ParentAccountId, AccountCode = a.AccountCode, AccountName = a.AccountName,
+                AccountType = a.AccountType, NormalBalance = normal, ControlType = a.ControlType,
+                IsPostable = a.IsPostingAllowed && !byParent[a.AccountId].Any(), IsActive = a.IsActive, Level = level,
+            };
+            sums.TryGetValue(a.AccountId, out var own);
+            node.Debit = own.Dr;
+            node.Credit = own.Cr;
+            foreach (var c in byParent[a.AccountId].OrderBy(x => x.SortOrder).ThenBy(x => x.AccountCode))
+            {
+                var child = Build(c, level + 1);
+                node.Children.Add(child);
+                node.Debit += child.Debit;
+                node.Credit += child.Credit;
+            }
+            node.Balance = normal == "Credit" ? node.Credit - node.Debit : node.Debit - node.Credit;
+            return node;
+        }
+
+        return byParent[null].OrderBy(x => x.SortOrder).ThenBy(x => x.AccountCode).Select(a => Build(a, 1)).ToList();
+    }
+
+    /// <summary>Posted lines for an account (and its sub-accounts, for a group) with opening and running balance.</summary>
+    public async Task<AccountTransactionsReportDto?> GetAccountTransactionsAsync(Guid accountId, Guid tenantId, DateTime? fromDate, DateTime? toDate,
+        bool includeSubAccounts = true, string? subledger = null)
+    {
+        var all = (await _accounts.GetAllAsync(tenantId)).ToList();
+        var account = all.FirstOrDefault(a => a.AccountId == accountId);
+        if (account == null || _db == null) return null;
+
+        var ids = new HashSet<Guid> { accountId };
+        var hasChildren = all.Any(a => a.ParentAccountId == accountId);
+        for (var grew = includeSubAccounts; grew;)
+        {
+            grew = false;
+            foreach (var a in all.Where(a => a.ParentAccountId.HasValue && ids.Contains(a.ParentAccountId.Value) && !ids.Contains(a.AccountId)).ToList())
+                grew |= ids.Add(a.AccountId);
+        }
+        var byId = all.ToDictionary(a => a.AccountId);
+        var normal = account.NormalBalance ?? DefaultNormalBalance(account.AccountType);
+        decimal Signed(decimal dr, decimal cr) => normal == "Credit" ? cr - dr : dr - cr;
+
+        var posted = _db.JournalEntries.AsNoTracking()
+            .Where(e => e.TenantId == tenantId && ids.Contains(e.AccountId) && JournalStatuses.InLedger.Contains(e.Journal.Status));
+        // Sub-ledger view of a control account: lines tied to a document of one kind, or tied to none.
+        var kinds = await posted.Select(e => e.EntityReferenceTable ?? e.Journal.EntityReferenceTable).Distinct().ToListAsync();
+        var sub = subledger?.Trim();
+        if (!string.IsNullOrEmpty(sub) && !sub.Equals("all", StringComparison.OrdinalIgnoreCase))
+            posted = sub.Equals("unassigned", StringComparison.OrdinalIgnoreCase)
+                ? posted.Where(e => e.EntityReferenceTable == null && e.Journal.EntityReferenceTable == null)
+                : posted.Where(e => (e.EntityReferenceTable ?? e.Journal.EntityReferenceTable) == sub);
+        var from = fromDate?.Date;
+        var toExcl = toDate?.Date.AddDays(1);
+
+        var report = new AccountTransactionsReportDto
+        {
+            AccountId = account.AccountId, AccountCode = account.AccountCode, AccountName = account.AccountName,
+            NormalBalance = normal, FromDate = from, ToDate = toDate?.Date,
+            AccountType = account.AccountType, ControlType = account.ControlType, IsGroup = hasChildren || !account.IsPostingAllowed,
+            IncludesSubAccounts = includeSubAccounts && hasChildren, Subledger = string.IsNullOrEmpty(sub) ? "all" : sub,
+            SubledgerKinds = kinds.Where(k => k != null).Select(k => k!).OrderBy(k => k).ToList(),
+            Path = Ancestors(account, byId).Select(a => new AccountPathItemDto { AccountId = a.AccountId, AccountCode = a.AccountCode, AccountName = a.AccountName }).ToList(),
+        };
+        if (from.HasValue)
+        {
+            var open = await posted.Where(e => e.Journal.JournalDate < from.Value)
+                .GroupBy(_ => 1).Select(g => new { Dr = g.Sum(x => x.Debit), Cr = g.Sum(x => x.Credit) }).FirstOrDefaultAsync();
+            report.OpeningBalance = open == null ? 0 : Signed(open.Dr, open.Cr);
+        }
+
+        var period = posted;
+        if (from.HasValue) period = period.Where(e => e.Journal.JournalDate >= from.Value);
+        if (toExcl.HasValue) period = period.Where(e => e.Journal.JournalDate < toExcl.Value);
+        var lines = await period
+            .OrderBy(e => e.Journal.JournalDate).ThenBy(e => e.Journal.JournalNumber).ThenBy(e => e.CreatedAt)
+            .Select(e => new
+            {
+                e.Journal.JournalDate, e.Journal.JournalNumber, e.Journal.JournalType, e.Journal.Description,
+                e.Narration, e.AccountId, e.Debit, e.Credit, e.JournalId,
+                e.Journal.EntityReferenceTable, e.Journal.EntityReferenceId,
+            })
+            .ToListAsync();
+
+        var running = report.OpeningBalance;
+        foreach (var l in lines)
+        {
+            running += Signed(l.Debit, l.Credit);
+            report.Items.Add(new AccountTransactionLineDto
+            {
+                Date = l.JournalDate, JournalNumber = l.JournalNumber, JournalType = l.JournalType,
+                Description = string.IsNullOrWhiteSpace(l.Narration) ? l.Description : l.Narration,
+                AccountCode = byId.GetValueOrDefault(l.AccountId)?.AccountCode,
+                AccountName = byId.GetValueOrDefault(l.AccountId)?.AccountName,
+                Debit = l.Debit, Credit = l.Credit, Balance = running, JournalId = l.JournalId,
+                SourceTable = l.EntityReferenceTable, SourceId = l.EntityReferenceId,
+            });
+            report.TotalDebit += l.Debit;
+            report.TotalCredit += l.Credit;
+        }
+        report.ClosingBalance = running;
+        return report;
+    }
+
+    private static IEnumerable<ChartOfAccount> Ancestors(ChartOfAccount account, Dictionary<Guid, ChartOfAccount> byId)
+    {
+        var chain = new List<ChartOfAccount>();
+        for (var p = account.ParentAccountId; p != null && byId.TryGetValue(p.Value, out var parent) && chain.Count < 32; p = parent.ParentAccountId)
+            chain.Insert(0, parent);
+        return chain;
+    }
+
+    private sealed record SeedAccount(string Code, string Name, string Type, string? Parent, bool Postable = true, string? Control = null, string? Normal = null);
+
+    /// <summary>Generic starter chart: reporting groups at levels 1–2, posting accounts below. Edit freely after seeding.</summary>
+    private static readonly SeedAccount[] DefaultChart =
+    {
+        new("1000", "Assets", "Asset", null, false),
+        new("1100", "Current assets", "Asset", "1000", false),
+        new("1110", "Cash on hand", "Asset", "1100", true, "Cash"),
+        new("1120", "Bank accounts", "Asset", "1100", true, "Bank"),
+        new("1130", "Accounts receivable", "Asset", "1100", true, "Receivables"),
+        new("1140", "Inventory", "Asset", "1100", true, "Inventory"),
+        new("1150", "Input tax receivable", "Asset", "1100", true, "Tax"),
+        new("1160", "Advances to suppliers", "Asset", "1100"),
+        new("1170", "Prepaid expenses", "Asset", "1100"),
+        new("1180", "Employee advances", "Asset", "1100", true, "Employees"),
+        new("1200", "Non-current assets", "Asset", "1000", false),
+        new("1210", "Fixed assets at cost", "Asset", "1200", true, "FixedAssets"),
+        new("1220", "Accumulated depreciation", "Asset", "1200", true, null, "Credit"),
+        new("1230", "Long-term deposits", "Asset", "1200"),
+
+        new("2000", "Liabilities", "Liability", null, false),
+        new("2100", "Current liabilities", "Liability", "2000", false),
+        new("2110", "Accounts payable", "Liability", "2100", true, "Payables"),
+        new("2120", "Output tax payable", "Liability", "2100", true, "Tax"),
+        new("2130", "Withholding tax payable", "Liability", "2100", true, "Tax"),
+        new("2140", "Salaries payable", "Liability", "2100", true, "Employees"),
+        new("2150", "Customer advances", "Liability", "2100"),
+        new("2160", "Accrued expenses", "Liability", "2100"),
+        new("2200", "Non-current liabilities", "Liability", "2000", false),
+        new("2210", "Long-term loans", "Liability", "2200"),
+
+        new("3000", "Equity", "Equity", null, false),
+        new("3100", "Owner's capital", "Equity", "3000"),
+        new("3200", "Retained earnings", "Equity", "3000"),
+        new("3300", "Owner's drawings", "Equity", "3000", true, null, "Debit"),
+
+        new("4000", "Income", "Revenue", null, false),
+        new("4100", "Sales revenue", "Revenue", "4000"),
+        new("4200", "Service revenue", "Revenue", "4000"),
+        new("4300", "Sales returns and discounts", "Revenue", "4000", true, null, "Debit"),
+        new("4400", "Other income", "Revenue", "4000", false),
+        new("4410", "Exchange gain", "Revenue", "4400"),
+        new("4420", "Interest income", "Revenue", "4400"),
+
+        new("5000", "Cost of sales", "Expense", null, false),
+        new("5100", "Cost of goods sold", "Expense", "5000"),
+        new("5200", "Purchase returns", "Expense", "5000", true, null, "Credit"),
+        new("5300", "Freight in", "Expense", "5000"),
+
+        new("6000", "Operating expenses", "Expense", null, false),
+        new("6100", "Salaries and wages", "Expense", "6000"),
+        new("6200", "Rent", "Expense", "6000"),
+        new("6300", "Utilities", "Expense", "6000"),
+        new("6400", "Office supplies", "Expense", "6000"),
+        new("6500", "Repairs and maintenance", "Expense", "6000"),
+        new("6600", "Travel", "Expense", "6000"),
+        new("6700", "Depreciation", "Expense", "6000"),
+        new("6800", "Bank charges", "Expense", "6000"),
+        new("6900", "Exchange loss", "Expense", "6000"),
+        new("6950", "Miscellaneous expenses", "Expense", "6000"),
+    };
+
+    private static readonly (string Purpose, string Code)[] DefaultPurposes =
+    {
+        (AccountPurposes.Cash, "1110"),
+        (AccountPurposes.BankClearing, "1120"),
+        (AccountPurposes.AccountsReceivable, "1130"),
+        (AccountPurposes.Inventory, "1140"),
+        (AccountPurposes.InputTax, "1150"),
+        (AccountPurposes.AccumulatedDepreciation, "1220"),
+        (AccountPurposes.AccountsPayable, "2110"),
+        (AccountPurposes.OutputTax, "2120"),
+        (AccountPurposes.RetainedEarnings, "3200"),
+        (AccountPurposes.SalesRevenue, "4100"),
+        (AccountPurposes.SalesReturns, "4300"),
+        (AccountPurposes.ExchangeGain, "4410"),
+        (AccountPurposes.CostOfGoodsSold, "5100"),
+        (AccountPurposes.PurchaseReturns, "5200"),
+        (AccountPurposes.DepreciationExpense, "6700"),
+        (AccountPurposes.ExchangeLoss, "6900"),
+    };
+
+    private async Task<bool> HasPostingsAsync(Guid accountId, Guid tenantId)
+        => _db != null && await _db.JournalEntries.AsNoTracking().AnyAsync(e => e.TenantId == tenantId && e.AccountId == accountId);
+
+    /// <summary>Rejects lines on control accounts in manual journals; their detail belongs to a subledger.</summary>
+    public async Task<string?> CheckManualJournalAccountsAsync(IEnumerable<Guid> accountIds, Guid tenantId, Guid? allowedCashOrBank = null)
+    {
+        var ids = accountIds.Where(id => id != Guid.Empty && id != allowedCashOrBank).Distinct().ToList();
+        if (ids.Count == 0 || _db == null) return null;
+        var hit = await _db.ChartOfAccounts.AsNoTracking()
+            .Where(a => a.TenantId == tenantId && ids.Contains(a.AccountId) && a.ControlType != null)
+            .Select(a => new { a.AccountCode, a.AccountName, a.ControlType })
+            .FirstOrDefaultAsync();
+        return hit == null ? null : $"{hit.AccountCode} {hit.AccountName} is a {hit.ControlType} control account; post through its module instead.";
+    }
+
+    /// <summary>Control types that may have more than one active control account (several banks, tills, input and output tax).</summary>
+    private static readonly string[] MultiControlTypes = ["Bank", "Cash", "Tax"];
+
+    /// <summary>
+    /// A parent must be an active group of the same type with no postings of its own (bank and cash
+    /// controls may hold detail ledgers), must not create a cycle, and the subtree must stay within depth.
+    /// </summary>
+    private async Task CheckParentAsync(ChartOfAccount? parent, ChartOfAccount? moving, string accountType, List<ChartOfAccount> all, Guid tenantId)
+    {
+        if (parent == null) return;
+        var name = $"{parent.AccountCode} {parent.AccountName}";
+        if (!parent.IsActive) throw ValidationException.ForField("parentAccountId", $"{name} is inactive.");
+        if (!string.Equals(parent.AccountType, accountType, StringComparison.OrdinalIgnoreCase))
+            throw ValidationException.ForField("parentAccountId", $"{name} is a {parent.AccountType} group; the account must be {parent.AccountType} too.");
+        var detailLedger = parent.ControlType != null && MultiControlTypes.Contains(parent.ControlType, StringComparer.OrdinalIgnoreCase);
+        if (!detailLedger && await HasPostingsAsync(parent.AccountId, tenantId))
+            throw ValidationException.ForField("parentAccountId", $"{name} already has postings, so it can't become a group.");
+
+        var depth = 1;
+        for (var p = parent; p != null; p = p.ParentAccountId == null ? null : all.FirstOrDefault(a => a.AccountId == p.ParentAccountId))
+        {
+            if (moving != null && p.AccountId == moving.AccountId)
+                throw ValidationException.ForField("parentAccountId", "An account can't be moved under itself or one of its sub-accounts.");
+            if (++depth > DefaultMaxDepth + 1) break;
+        }
+        var subtree = moving == null ? 1 : SubtreeDepth(moving.AccountId, all);
+        if (depth - 1 + subtree > DefaultMaxDepth)
+            throw ValidationException.ForField("parentAccountId", $"The chart can be at most {DefaultMaxDepth} levels deep.");
+    }
+
+    private static int SubtreeDepth(Guid id, List<ChartOfAccount> all) =>
+        1 + all.Where(a => a.ParentAccountId == id).Select(a => SubtreeDepth(a.AccountId, all)).DefaultIfEmpty(0).Max();
+
+    /// <summary>
+    /// One active control account per control type on each side (e.g. one Employees asset and one Employees
+    /// liability), except bank, cash and tax which can have several.
+    /// </summary>
+    private static void CheckSingleControl(string? controlType, string accountType, Guid? self, List<ChartOfAccount> all)
+    {
+        if (string.IsNullOrWhiteSpace(controlType) || MultiControlTypes.Contains(controlType.Trim(), StringComparer.OrdinalIgnoreCase)) return;
+        var other = all.FirstOrDefault(a => a.AccountId != self && a.IsActive && string.Equals(a.ControlType, controlType.Trim(), StringComparison.OrdinalIgnoreCase)
+            && string.Equals(a.AccountType, accountType, StringComparison.OrdinalIgnoreCase));
+        if (other != null)
+            throw ValidationException.ForField("controlType", $"{other.AccountCode} {other.AccountName} is already the {controlType.Trim()} control account for {accountType}.");
+    }
+
+    private async Task CheckCanDeactivateAsync(ChartOfAccount entity, List<ChartOfAccount> all, Guid tenantId)
+    {
+        var kids = all.Count(a => a.ParentAccountId == entity.AccountId && a.IsActive);
+        if (kids > 0) throw ValidationException.ForField("isActive", $"Deactivate its {kids} active sub-account(s) first.");
+        if (_db != null && await _db.AccountDefaults.AsNoTracking().AnyAsync(d => d.TenantId == tenantId && d.AccountId == entity.AccountId && d.IsActive))
+            throw ValidationException.ForField("isActive", "It's used by an account mapping. Point the mapping at another account first.");
+    }
+
+    private static void CheckCanActivate(ChartOfAccount entity, List<ChartOfAccount> all)
+    {
+        var parent = entity.ParentAccountId == null ? null : all.FirstOrDefault(a => a.AccountId == entity.ParentAccountId);
+        if (parent is { IsActive: false })
+            throw ValidationException.ForField("isActive", $"Activate the parent group {parent.AccountCode} {parent.AccountName} first.");
+    }
+
+    /// <summary>Parent code + 2-digit sequence for children (1000 → 100001); next 1000-block for roots. Never reuses a code.</summary>
+    internal static string NextAccountCode(ChartOfAccount? parent, IReadOnlyList<ChartOfAccount> all)
+    {
+        if (parent == null)
+        {
+            var top = all.Where(a => a.ParentAccountId == null).Select(a => long.TryParse(a.AccountCode, out var n) ? n : 0).DefaultIfEmpty(0).Max();
+            return ((top / 1000 + 1) * 1000).ToString();
+        }
+        var prefix = parent.AccountCode;
+        var used = all
+            .Where(a => a.AccountCode.Length > prefix.Length && a.AccountCode.StartsWith(prefix, StringComparison.Ordinal))
+            .Select(a => int.TryParse(a.AccountCode[prefix.Length..], out var n) ? n : 0)
+            .DefaultIfEmpty(0).Max();
+        var next = used + 1;
+        return prefix + next.ToString(next < 100 ? "D2" : "D3");
+    }
+
+    internal static string DefaultNormalBalance(string? accountType)
+        => accountType?.Trim().ToLowerInvariant() is "asset" or "expense" ? "Debit" : "Credit";
+
+    private static string? NormalizeBalance(string? v)
+        => string.IsNullOrWhiteSpace(v) ? null : v.Trim().StartsWith("c", StringComparison.OrdinalIgnoreCase) ? "Credit" : "Debit";
+
+    private static bool IsValidNormalBalance(string? v)
+        => string.IsNullOrWhiteSpace(v) || v.Trim().Equals("Debit", StringComparison.OrdinalIgnoreCase) || v.Trim().Equals("Credit", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsValidControlType(string? v)
+        => string.IsNullOrWhiteSpace(v) || GlControlTypes.All.Contains(v.Trim(), StringComparer.OrdinalIgnoreCase);
 
     public async Task<ChartOfAccountDto?> GetChartOfAccountByIdAsync(Guid accountId, Guid tenantId)
     {
@@ -139,27 +571,41 @@ public class AccountingService : IAccountingService
         var existing = (await _accounts.GetAllAsync(tenantId)).ToList();
         if (existing.Count > 0) return 0;
 
-        var seeds = new (string Code, string Name, string Type)[]
-        {
-            ("1000", "Assets", "Asset"),
-            ("2000", "Liabilities", "Liability"),
-            ("3000", "Equity", "Equity"),
-            ("4000", "Income", "Revenue"),
-            ("5000", "Expenses", "Expense"),
-        };
-
+        var ids = new Dictionary<string, Guid>();
         var count = 0;
-        foreach (var (code, name, type) in seeds)
+        foreach (var s in DefaultChart)
         {
             var id = await AddChartOfAccountAsync(new CreateChartOfAccountDto
             {
-                AccountCode = code,
-                AccountName = name,
-                AccountType = type,
-                IsPostingAllowed = false,
+                AccountCode = s.Code,
+                AccountName = s.Name,
+                AccountType = s.Type,
+                ParentAccountId = s.Parent == null ? null : ids.GetValueOrDefault(s.Parent),
+                IsPostingAllowed = s.Postable,
+                ControlType = s.Control,
+                NormalBalance = s.Normal,
                 IsActive = true
             }, tenantId, userId);
-            if (id != Guid.Empty) count++;
+            if (id == Guid.Empty) continue;
+            ids[s.Code] = id;
+            count++;
+        }
+
+        // Map posting purposes so documents post to the new chart immediately.
+        if (_db != null)
+        {
+            foreach (var (purpose, code) in DefaultPurposes)
+            {
+                if (!ids.TryGetValue(code, out var accountId)) continue;
+                if (await _db.AccountDefaults.AnyAsync(d => d.TenantId == tenantId && d.Purpose == purpose)) continue;
+                var did = Guid.NewGuid();
+                _db.AccountDefaults.Add(new AccountDefault
+                {
+                    Id = did, AccountDefaultId = did, TenantId = tenantId, Purpose = purpose, AccountId = accountId,
+                    IsActive = true, CreatedBy = userId.ToString(), CreatedAt = DateTime.UtcNow,
+                });
+            }
+            await _db.SaveChangesAsync();
         }
         return count;
     }
@@ -194,6 +640,15 @@ public class AccountingService : IAccountingService
 
     public async Task<Guid> AddJournalAsync(JournalCreateDto dto, Guid tenantId, Guid userId)
     {
+        var idemKey = string.IsNullOrWhiteSpace(dto.IdempotencyKey) ? null : dto.IdempotencyKey.Trim();
+        if (idemKey != null && _db != null)
+        {
+            var prior = await _db.Journals.AsNoTracking()
+                .Where(j => j.TenantId == tenantId && j.IdempotencyKey == idemKey)
+                .Select(j => (Guid?)j.JournalId)
+                .FirstOrDefaultAsync();
+            if (prior.HasValue) return prior.Value;
+        }
         var journalType = string.IsNullOrWhiteSpace(dto.JournalType) ? "Adjustment" : dto.JournalType.Trim();
         var isPayment = IsPaymentVoucher(journalType);
         var isReceipt = IsReceiptVoucher(journalType);
@@ -224,6 +679,15 @@ public class AccountingService : IAccountingService
             }
         }
 
+        if (_db != null && isTypedCashBank)
+        {
+            foreach (var line in offsetLines)
+            {
+                var error = await AnalyticService.ValidateAsync(_db, tenantId, line.AnalyticDistribution);
+                if (error != null) throw new ERP.Shared.Exceptions.ValidationException(error);
+            }
+        }
+
         var id = Guid.NewGuid();
         var entity = new Journal
         {
@@ -248,6 +712,7 @@ public class AccountingService : IAccountingService
             EntityReferenceId = dto.EntityReferenceId,
             Status = "Draft",
             JournalNumber = BuildJournalNumber(journalType, id),
+            IdempotencyKey = idemKey,
             IsLocked = false,
             CreatedBy = userId.ToString(),
             CreatedAt = DateTime.UtcNow
@@ -262,10 +727,11 @@ public class AccountingService : IAccountingService
                 // Payment: Dr expense/personal; Receipt: Cr income/AR
                 var debit = isPayment ? line.Amount : 0m;
                 var credit = isReceipt ? line.Amount : 0m;
+                var lineId = Guid.NewGuid();
                 await _journals.AddEntryAsync(new JournalEntry
                 {
-                    Id = Guid.NewGuid(),
-                    EntryId = Guid.NewGuid(),
+                    Id = lineId,
+                    EntryId = lineId,
                     JournalId = created.JournalId,
                     TenantId = tenantId,
                     AccountId = line.AccountId,
@@ -278,6 +744,11 @@ public class AccountingService : IAccountingService
                     CreatedAt = DateTime.UtcNow
                 });
                 total += line.Amount;
+                if (_db != null && line.AnalyticDistribution is { Count: > 0 })
+                {
+                    await AnalyticService.ReplaceAsync(_db, tenantId, created.JournalId, lineId, line.AnalyticDistribution);
+                    await _db.SaveChangesAsync();
+                }
             }
 
             // Payment: Cr cash/bank; Receipt: Dr cash/bank
@@ -407,10 +878,39 @@ public class AccountingService : IAccountingService
         return ok ? journalId : Guid.Empty;
     }
 
-    public async Task<Guid> ReverseJournalAsync(Guid journalId, Guid tenantId, Guid reversedBy, string? reversalReason = null)
+    public async Task<Guid> ReverseJournalAsync(Guid journalId, Guid tenantId, Guid reversedBy, string? reversalReason = null, DateTime? reversalDate = null)
     {
-        var ok = await _journals.ReverseJournalAsync(journalId, tenantId, reversedBy, reversalReason);
+        var ok = await _journals.ReverseJournalAsync(journalId, tenantId, reversedBy, reversalReason, reversalDate);
         return ok ? journalId : Guid.Empty;
+    }
+
+    public async Task<IReadOnlyList<JournalSourceLinkDto>> GetJournalsForSourceAsync(string sourceTable, Guid sourceId, Guid tenantId)
+    {
+        if (_db == null || tenantId == Guid.Empty || sourceId == Guid.Empty || string.IsNullOrWhiteSpace(sourceTable))
+            return Array.Empty<JournalSourceLinkDto>();
+        var direct = _db.Journals.AsNoTracking()
+            .Where(j => j.TenantId == tenantId && j.EntityReferenceTable == sourceTable && j.EntityReferenceId == sourceId)
+            .Select(j => j.JournalId);
+        var viaLines = _db.JournalEntries.AsNoTracking()
+            .Where(e => e.TenantId == tenantId && e.EntityReferenceTable == sourceTable && e.EntityReferenceId == sourceId)
+            .Select(e => e.JournalId);
+        var ids = await direct.Union(viaLines).Distinct().ToListAsync();
+        // Include reversals of those journals so the document shows its full history.
+        return await _db.Journals.AsNoTracking()
+            .Where(j => j.TenantId == tenantId && (ids.Contains(j.JournalId)
+                || (j.ReversedFromJournalId != null && ids.Contains(j.ReversedFromJournalId.Value))))
+            .OrderByDescending(j => j.JournalDate).ThenByDescending(j => j.CreatedAt)
+            .Select(j => new JournalSourceLinkDto
+            {
+                JournalId = j.JournalId,
+                JournalNumber = j.JournalNumber,
+                JournalDate = j.JournalDate,
+                Description = j.Description,
+                Status = j.Status,
+                TotalDebit = j.TotalDebit,
+                ReversedFromJournalId = j.ReversedFromJournalId,
+            })
+            .ToListAsync();
     }
 
     public async Task<JournalDto?> GetJournalByIdAsync(Guid journalId, Guid tenantId)
@@ -418,7 +918,14 @@ public class AccountingService : IAccountingService
         var entity = await _journals.GetByIdAsync(journalId, tenantId);
         if (entity == null) return null;
         var entries = await _journals.GetEntriesByJournalIdAsync(entity.JournalId, tenantId);
-        return MapJournal(entity, entries);
+        var dto = MapJournal(entity, entries);
+        if (_db != null && dto.JournalEntries is { Count: > 0 })
+        {
+            var splits = await new AnalyticService(_db).GetDistributionsAsync(tenantId, entity.JournalId);
+            foreach (var line in dto.JournalEntries)
+                if (splits.TryGetValue(line.EntryId, out var list)) line.AnalyticDistribution = list;
+        }
+        return dto;
     }
 
     public async Task<(IEnumerable<JournalDto> Journals, int TotalCount)> SearchJournalsAsync(JournalQuery query)
@@ -441,6 +948,8 @@ public class AccountingService : IAccountingService
         if (dto.Debit < 0 || dto.Credit < 0) return Guid.Empty;
         if (dto.Debit == 0 && dto.Credit == 0) return Guid.Empty;
         if (dto.Debit > 0 && dto.Credit > 0) return Guid.Empty;
+        if (_db != null && await AnalyticService.ValidateAsync(_db, tenantId, dto.AnalyticDistribution) != null)
+            return Guid.Empty;
 
         var entryId = Guid.NewGuid();
         var entry = new JournalEntry
@@ -462,6 +971,11 @@ public class AccountingService : IAccountingService
             CreatedAt = DateTime.UtcNow
         };
         var created = await _journals.AddEntryAsync(entry);
+        if (_db != null && dto.AnalyticDistribution is { Count: > 0 })
+        {
+            await AnalyticService.ReplaceAsync(_db, tenantId, journal.JournalId, created.EntryId, dto.AnalyticDistribution);
+            await _db.SaveChangesAsync();
+        }
         return created.EntryId;
     }
 
@@ -487,8 +1001,16 @@ public class AccountingService : IAccountingService
 
         if (entry.Debit > 0 && entry.Credit > 0) return Guid.Empty;
         if (entry.Debit == 0 && entry.Credit == 0) return Guid.Empty;
+        if (_db != null && dto.AnalyticDistribution != null
+            && await AnalyticService.ValidateAsync(_db, tenantId, dto.AnalyticDistribution) != null)
+            return Guid.Empty;
 
         await _journals.UpdateEntryAsync(entry);
+        if (_db != null && dto.AnalyticDistribution != null)
+        {
+            await AnalyticService.ReplaceAsync(_db, tenantId, entry.JournalId, entry.EntryId, dto.AnalyticDistribution);
+            await _db.SaveChangesAsync();
+        }
         return entry.EntryId;
     }
 
@@ -841,7 +1363,7 @@ public class AccountingService : IAccountingService
     {
         var day = date.Date;
         var journals = (await _journals.GetAllAsync(
-            tenantId, status: "Posted", fromDate: day, toDate: day, pageNumber: 1, pageSize: 10_000)).ToList();
+            tenantId, status: JournalStatuses.Ledger, fromDate: day, toDate: day, pageNumber: 1, pageSize: 10_000)).ToList();
 
         var byType = journals
             .GroupBy(j => j.JournalType)
@@ -879,7 +1401,7 @@ public class AccountingService : IAccountingService
     {
         var types = new[] { "CashPayment", "CashReceipt", "BankPayment", "BankReceipt" };
         var journals = (await _journals.GetAllAsync(
-            tenantId, status: "Posted", fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000))
+            tenantId, status: JournalStatuses.Ledger, fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000))
             .Where(j => types.Contains(j.JournalType, StringComparer.OrdinalIgnoreCase))
             .ToList();
 
@@ -915,7 +1437,7 @@ public class AccountingService : IAccountingService
         var cashIds = new HashSet<Guid>();
         // Include accounts used as CashOrBankAccountId on posted cash/bank vouchers in range + opening
         var typed = (await _journals.GetAllAsync(
-            tenantId, status: "Posted", fromDate: null, toDate: toDate, pageNumber: 1, pageSize: 50_000))
+            tenantId, status: JournalStatuses.Ledger, fromDate: null, toDate: toDate, pageNumber: 1, pageSize: 50_000))
             .Where(j => IsPaymentVoucher(j.JournalType) || IsReceiptVoucher(j.JournalType))
             .ToList();
         foreach (var j in typed.Where(j => j.CashOrBankAccountId.HasValue))
@@ -963,7 +1485,7 @@ public class AccountingService : IAccountingService
         Guid tenantId, DateTime fromDate, DateTime toDate)
     {
         var journals = (await _journals.GetAllAsync(
-            tenantId, status: "Posted", fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000)).ToList();
+            tenantId, status: JournalStatuses.Ledger, fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000)).ToList();
 
         var lines = journals
             .GroupBy(j => new { j.JournalDate.Year, j.JournalDate.Month, j.JournalType })
@@ -999,7 +1521,7 @@ public class AccountingService : IAccountingService
         foreach (var type in types)
         {
             var journals = (await _journals.GetAllAsync(
-                tenantId, journalType: type, status: "Posted",
+                tenantId, journalType: type, status: JournalStatuses.Ledger,
                 fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000)).ToList();
             if (journals.Count == 0) continue;
 
@@ -1219,7 +1741,7 @@ public class AccountingService : IAccountingService
         Guid tenantId, DateTime? fromDate, DateTime? toDate)
     {
         var journals = (await _journals.GetAllAsync(
-            tenantId, status: "Posted", fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000)).ToList();
+            tenantId, status: JournalStatuses.Ledger, fromDate: fromDate, toDate: toDate, pageNumber: 1, pageSize: 50_000)).ToList();
 
         var result = new List<(Journal, JournalEntry)>();
         foreach (var j in journals)
@@ -1449,6 +1971,9 @@ public class AccountingService : IAccountingService
             HasChildren = hasChildren,
             IsActive = entity.IsActive,
             IsPostingAllowed = entity.IsPostingAllowed,
+            NormalBalance = entity.NormalBalance ?? DefaultNormalBalance(entity.AccountType),
+            ControlType = entity.ControlType,
+            SortOrder = entity.SortOrder,
             CreatedAt = entity.CreatedAt,
             UpdatedAt = entity.UpdatedAt,
             CreatedBy = Guid.TryParse(entity.CreatedBy, out var cb) ? cb : null,

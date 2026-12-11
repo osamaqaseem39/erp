@@ -5,6 +5,7 @@ using ERP.Application.Interfaces.Finance;
 using ERP.Application.Interfaces.Sales;
 using ERP.Domain.Sales;
 using ERP.Infrastructure.Database;
+using ERP.Infrastructure.Numbering;
 using ERP.Infrastructure.Interfaces.Sales;
 using ERP.Shared.DTOs.Finance;
 using ERP.Shared.DTOs.Sales;
@@ -26,14 +27,17 @@ public class SalesInvoiceService : ISalesInvoiceService
     private readonly IInvoiceService _financeInvoiceService;
     private readonly ICoreSettingsService _settings;
     private readonly ERPDbContext? _db;
+    private readonly IDocumentNumberService? _numbers;
 
     public SalesInvoiceService(
         ISalesInvoiceRepository repository,
         ISalesInvoiceLineRepository lineRepository,
         IInvoiceService financeInvoiceService,
         ICoreSettingsService settings,
-        ERPDbContext? db = null)
+        ERPDbContext? db = null,
+        IDocumentNumberService? numbers = null)
     {
+        _numbers = numbers;
         _repository = repository;
         _lineRepository = lineRepository;
         _financeInvoiceService = financeInvoiceService;
@@ -63,6 +67,16 @@ public class SalesInvoiceService : ISalesInvoiceService
 
     public async Task<Guid> CreateAsync(CreateSalesInvoiceDto dto, Guid tenantId, Guid userId)
     {
+        // SAL-006: invoicing from an order needs an approved order (enforced here, not only in the UI).
+        if (dto.SalesOrderId is { } soId && soId != Guid.Empty && _db != null)
+            await SalesOrderGate.EnsureApprovedAsync(_db, soId, tenantId, "invoice");
+        // NUM-001: a blank number takes the next one from the sales invoice series.
+        if (string.IsNullOrWhiteSpace(dto.InvoiceNumber))
+        {
+            if (_numbers == null) throw new ERP.Shared.Exceptions.ValidationException("Invoice number is required.");
+            dto.InvoiceNumber = await _numbers.NextAsync("sales.invoice");
+        }
+        await DefaultTermsAsync(dto, tenantId);
         var entity = MapToEntity(dto, tenantId, userId);
         ApplyLineTotals(entity, dto.Lines);
         entity.BalanceAmount = entity.TotalAmount - entity.PaidAmount;
@@ -119,7 +133,12 @@ public class SalesInvoiceService : ISalesInvoiceService
         return dtos;
     }
 
-    public async Task<bool> PostInvoiceAsync(Guid invoiceId, Guid tenantId, Guid postedBy)
+    // SAL-003: the AR invoice, its ledger journal and the Posted status are saved in one transaction,
+    // so a failure anywhere leaves the sales invoice Draft with nothing written to the ledger.
+    public Task<bool> PostInvoiceAsync(Guid invoiceId, Guid tenantId, Guid postedBy) =>
+        LedgerTransaction.RunAsync(_db, () => PostInvoiceCoreAsync(invoiceId, tenantId, postedBy), ok => ok);
+
+    private async Task<bool> PostInvoiceCoreAsync(Guid invoiceId, Guid tenantId, Guid postedBy)
     {
         var entity = await _repository.GetByIdAsync(invoiceId, tenantId);
         if (entity == null) return false;
@@ -137,29 +156,39 @@ public class SalesInvoiceService : ISalesInvoiceService
             PageNumber = 1,
             PageSize = 50
         });
-        var alreadyLinked = existing.Any(i =>
+        var linked = existing.FirstOrDefault(i =>
             i.SourceSalesInvoiceId == entity.Id
             || string.Equals(i.InvoiceNumber, arNumber, StringComparison.OrdinalIgnoreCase)
             || (i.Notes?.Contains($"SalesInvoice:{entity.Id}", StringComparison.OrdinalIgnoreCase) ?? false));
 
-        if (!alreadyLinked)
+        var arId = linked?.InvoiceId ?? Guid.Empty;
+        if (linked == null)
         {
-            await _financeInvoiceService.AddInvoiceAsync(new InvoiceCreateDto
+            var currency = _db == null ? null : await _db.Companies.AsNoTracking()
+                .Where(c => c.TenantId == tenantId).Select(c => c.Currency).FirstOrDefaultAsync();
+            arId = await _financeInvoiceService.AddInvoiceAsync(new InvoiceCreateDto
             {
                 CustomerId = entity.CustomerId,
                 InvoiceNumber = arNumber,
                 InvoiceDate = entity.InvoiceDate,
                 DueDate = entity.DueDate,
-                CurrencyCode = "USD",
+                CurrencyCode = string.IsNullOrWhiteSpace(currency) ? "USD" : currency,
                 SubTotal = entity.SubTotal,
                 TaxAmount = entity.TaxAmount,
                 TotalAmount = entity.TotalAmount,
-                Status = "Issued",
+                // Draft until its ledger journal is written below.
+                Status = "Draft",
                 SalesOrderId = entity.SalesOrderId,
                 SourceSalesInvoiceId = entity.Id,
                 Notes = $"SalesInvoice:{entity.Id}"
             }, tenantId, postedBy);
         }
+
+        // SAL-003: posting writes the ledger journal (Dr receivables / Cr sales, tax) in the same step.
+        // A missing account mapping, closed period or missing fiscal year stops the post here, and the
+        // sales invoice stays Draft. Re-posting is safe: the ledger step reuses an existing journal.
+        if (arId == Guid.Empty || await _financeInvoiceService.PostInvoiceAsync(arId, tenantId, postedBy) == Guid.Empty)
+            throw new ERP.Shared.Exceptions.ValidationException("The invoice could not be posted to the ledger.");
 
         return await _repository.PostInvoiceAsync(invoiceId, tenantId, postedBy);
     }
@@ -349,6 +378,19 @@ public class SalesInvoiceService : ISalesInvoiceService
         LineNumber = line.LineNumber
     };
 
+    /// <summary>
+    /// SAL-002: credit days default to the customer's, and a blank due date is the invoice date plus credit days.
+    /// </summary>
+    private async Task DefaultTermsAsync(CreateSalesInvoiceDto dto, Guid tenantId)
+    {
+        if (dto.InvoiceDate == default) dto.InvoiceDate = DateTime.UtcNow.Date;
+        if (_db != null && dto.CreditDays <= 0 && dto.CustomerId != Guid.Empty)
+            dto.CreditDays = await _db.Customers.AsNoTracking()
+                .Where(c => c.TenantId == tenantId && c.Id == dto.CustomerId)
+                .Select(c => c.CreditDays).FirstOrDefaultAsync();
+        if (dto.DueDate == default) dto.DueDate = dto.InvoiceDate.Date.AddDays(Math.Max(0, dto.CreditDays));
+    }
+
     private async Task EnrichCustomerNamesAsync(IEnumerable<SalesInvoiceDto> dtos, Guid tenantId)
     {
         if (_db == null) return;
@@ -453,7 +495,7 @@ public class SalesInvoiceService : ISalesInvoiceService
 
     private static void MapToEntity(UpdateSalesInvoiceDto dto, SalesInvoice entity, Guid userId)
     {
-        entity.InvoiceNumber = dto.InvoiceNumber;
+        if (!string.IsNullOrWhiteSpace(dto.InvoiceNumber)) entity.InvoiceNumber = dto.InvoiceNumber.Trim();
         entity.CustomerId = dto.CustomerId;
         entity.InvoiceDate = dto.InvoiceDate;
         entity.DueDate = dto.DueDate;

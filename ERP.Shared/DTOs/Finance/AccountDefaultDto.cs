@@ -28,6 +28,60 @@ public static class AccountPurposes
         InputTax, OutputTax, RetainedEarnings, ExchangeGain, ExchangeLoss,
         DepreciationExpense, AccumulatedDepreciation
     ];
+
+    /// <summary>Plain-language label and what each purpose is used for.</summary>
+    public static readonly IReadOnlyDictionary<string, (string Label, string UsedFor)> Info =
+        new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase)
+        {
+            [Cash] = ("Cash", "Cash receipts and payments"),
+            [BankClearing] = ("Bank clearing", "Bank receipts and payments not yet matched"),
+            [AccountsReceivable] = ("Accounts receivable", "What customers owe: invoices, credit notes, receipts"),
+            [AccountsPayable] = ("Accounts payable", "What you owe suppliers: bills, debit notes, payments"),
+            [SalesRevenue] = ("Sales revenue", "Income from sales invoices"),
+            [SalesReturns] = ("Sales returns", "Credit notes to customers"),
+            [PurchaseReturns] = ("Purchase returns", "Debit notes to suppliers"),
+            [CostOfGoodsSold] = ("Cost of goods sold", "Cost of stock shipped to customers"),
+            [Inventory] = ("Inventory", "Value of stock on hand"),
+            [InputTax] = ("Input tax", "Tax paid on purchases (recoverable)"),
+            [OutputTax] = ("Output tax", "Tax charged on sales (payable)"),
+            [RetainedEarnings] = ("Retained earnings", "Year-end close of profit and loss"),
+            [ExchangeGain] = ("Exchange gain", "Gains from currency revaluation"),
+            [ExchangeLoss] = ("Exchange loss", "Losses from currency revaluation"),
+            [DepreciationExpense] = ("Depreciation expense", "Monthly depreciation of fixed assets"),
+            [AccumulatedDepreciation] = ("Accumulated depreciation", "Running total of depreciation (contra asset)"),
+        };
+
+    /// <summary>A purpose may map to a control account only when the control type matches.</summary>
+    public static readonly IReadOnlyDictionary<string, string[]> AllowedControlTypes =
+        new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+        {
+            [Cash] = ["Cash"],
+            [BankClearing] = ["Bank"],
+            [AccountsReceivable] = ["Receivables"],
+            [AccountsPayable] = ["Payables"],
+            [Inventory] = ["Inventory"],
+            [InputTax] = ["Tax"],
+            [OutputTax] = ["Tax"],
+            [AccumulatedDepreciation] = ["FixedAssets"],
+        };
+}
+
+/// <summary>One row of the mappings checklist: a purpose and the account in force today.</summary>
+public class AccountMappingChecklistItemDto
+{
+    public string Purpose { get; set; } = string.Empty;
+    public string Label { get; set; } = string.Empty;
+    public string UsedFor { get; set; } = string.Empty;
+    /// <summary>Mapped | Missing | Inactive (the mapped account was deactivated).</summary>
+    public string Status { get; set; } = "Missing";
+    public Guid? AccountDefaultId { get; set; }
+    public Guid? AccountId { get; set; }
+    public string? AccountCode { get; set; }
+    public string? AccountName { get; set; }
+    public DateTime? EffectiveFrom { get; set; }
+    /// <summary>Control types this purpose may point at (others must be ordinary posting accounts).</summary>
+    public string[] AllowedControlTypes { get; set; } = [];
+    public int HistoryCount { get; set; }
 }
 
 public class AccountDefaultDto : BaseDto
@@ -38,6 +92,7 @@ public class AccountDefaultDto : BaseDto
     public string? AccountCode { get; set; }
     public string? AccountName { get; set; }
     public bool IsActive { get; set; } = true;
+    public DateTime? EffectiveFrom { get; set; }
 }
 
 public class UpsertAccountDefaultDto
@@ -45,6 +100,8 @@ public class UpsertAccountDefaultDto
     public string Purpose { get; set; } = string.Empty;
     public Guid AccountId { get; set; }
     public bool IsActive { get; set; } = true;
+    /// <summary>Optional start date. A new date adds a mapping (history kept); the same date updates it.</summary>
+    public DateTime? EffectiveFrom { get; set; }
 }
 
 public class UpsertAccountDefaultsDto

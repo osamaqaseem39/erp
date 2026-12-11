@@ -78,6 +78,7 @@ public static class ModuleServiceCollectionExtensions
         services.AddScoped<ICompanyRepository, CompanyRepository>();
         services.AddScoped<ERP.Infrastructure.Repositories.Core.IPermissionRepository, PermissionRepository>();
         services.AddScoped<ITenantService, TenantService>();
+        services.AddScoped<ITenantProvisioningService, TenantProvisioningService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<ERP.Application.Core.Settings.ISecurityPolicyProvider, ERP.Application.Core.Settings.SecurityPolicyProvider>();
         services.AddScoped<ERP.Application.Core.Auth.ISessionStore, ERP.Application.Core.Auth.SessionStore>();
@@ -165,6 +166,8 @@ public static class ModuleServiceCollectionExtensions
         services.AddScoped<ICustomerService, CustomerService>();
         services.AddScoped<IContactService, ContactService>();
         services.AddScoped<ILeadService, LeadService>();
+        services.AddScoped<ERP.Application.CRM.IWhatsAppService, ERP.Application.CRM.WhatsAppService>();
+        services.AddHttpClient(ERP.Application.CRM.WhatsAppService.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(30));
         services.AddScoped<IOpportunityService, OpportunityService>();
         services.AddScoped<IQuoteService, QuoteService>();
         services.AddScoped<ISalesOrderService, SalesOrderService>();
@@ -241,12 +244,18 @@ public static class ModuleServiceCollectionExtensions
         services.AddScoped<ERP.Application.Interfaces.Finance.ITaxCodeService, TaxCodeService>();
         services.AddScoped<ERP.Application.Interfaces.Finance.IPaymentService, PaymentService>();
         services.AddScoped<ERP.Application.Finance.IInvoiceDeliveryNotifier, ERP.Application.Finance.LoggingInvoiceDeliveryNotifier>();
+        services.AddScoped<ERP.Application.Finance.ITaxTransactionService, ERP.Application.Finance.TaxTransactionService>();
         services.AddScoped<ERP.Application.Interfaces.Finance.IInvoiceService, InvoiceService>();
         services.AddScoped<ERP.Application.Interfaces.Finance.IJournalService, JournalService>();
         services.AddScoped<ERP.Application.Interfaces.IChartOfAccountsService, ChartOfAccountsService>();
         services.AddScoped<ERP.Infrastructure.Repositories.Finance.ICostCenterRepository, CostCenterRepository>();
         services.AddScoped<ERP.Application.Interfaces.Finance.ICostCenterService, CostCenterService>();
+        services.AddScoped<ERP.Application.Interfaces.Finance.IFollowupService, ERP.Application.Finance.FollowupService>();
+        services.AddScoped<ERP.Application.Finance.AnalyticService>();
         services.AddScoped<ERP.Application.Interfaces.Finance.IAccountDefaultService, AccountDefaultService>();
+        services.AddScoped<IManualJournalService, ManualJournalService>();
+        services.AddScoped<ILedgerReportService, LedgerReportService>();
+        services.AddScoped<IDocumentPostingService, DocumentPostingService>();
         services.AddScoped<ERP.Application.Finance.IBudgetEnforcementService, ERP.Application.Finance.BudgetEnforcementService>();
         services.AddScoped<ERP.Application.Finance.IBudgetService, ERP.Application.Finance.BudgetService>();
         services.AddScoped<ERP.Application.Finance.IOpeningBalanceService, ERP.Application.Finance.OpeningBalanceService>();

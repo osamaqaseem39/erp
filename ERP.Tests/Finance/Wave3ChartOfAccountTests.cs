@@ -10,8 +10,8 @@ public class Wave3ChartOfAccountTests
     private static readonly Guid Tenant = Guid.NewGuid();
     private static readonly Guid User = Guid.NewGuid();
 
-    private static ERPDbContext Db() => new(new DbContextOptionsBuilder<ERPDbContext>()
-        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+    private static ERPDbContext Db() => TestFiscalYears.Open(new(new DbContextOptionsBuilder<ERPDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options), Tenant);
 
     private static AccountingService Svc(ERPDbContext db) =>
         new(new ApplicationJournalRepositoryAdapter(db), new ApplicationChartOfAccountRepositoryAdapter(db));
@@ -32,7 +32,7 @@ public class Wave3ChartOfAccountTests
         }, Tenant, User);
         Assert.NotEqual(Guid.Empty, cashId);
 
-        Assert.Equal(Guid.Empty, await svc.AddChartOfAccountAsync(new CreateChartOfAccountDto
+        await Assert.ThrowsAsync<ERP.Shared.Exceptions.ValidationException>(() => svc.AddChartOfAccountAsync(new CreateChartOfAccountDto
         {
             AccountCode = "1000",
             AccountName = "Dup",
