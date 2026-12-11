@@ -19,6 +19,11 @@ public interface IDocumentPostingService
     Task<Guid> PostPaymentAsync(Guid paymentId, Guid tenantId, Guid userId);
     /// <summary>Dr Cost of goods sold / Cr Inventory for stock issued to a customer. A zero cost writes nothing.</summary>
     Task<Guid> PostStockIssueAsync(string sourceTable, Guid sourceId, string number, DateTime date, decimal cost, Guid tenantId, Guid userId);
+    /// <summary>
+    /// Stock written on (value &gt; 0: Dr Inventory / Cr Stock adjustments) or off (value &lt; 0: the reverse) by an
+    /// adjustment. The offset uses the StockAdjustment mapping, else Cost of goods sold. A zero value writes nothing.
+    /// </summary>
+    Task<Guid> PostStockAdjustmentAsync(Guid adjustmentId, string number, DateTime date, decimal value, Guid tenantId, Guid userId);
     /// <summary>Reverses the document's live journal, if it has one. Returns the number reversed.</summary>
     Task<int> ReverseAsync(string sourceTable, Guid sourceId, Guid tenantId, Guid userId, string? reason = null);
     Task<PostingBackfillResultDto> BackfillAsync(Guid tenantId, Guid userId, bool dryRun);
@@ -30,6 +35,7 @@ public class DocumentPostingService : IDocumentPostingService
     public const string Bills = "Bills";
     public const string Payments = "Payments";
     public const string DispatchAdvices = "DispatchAdvices";
+    public const string StockAdjustments = "StockAdjustments";
 
     private static readonly string[] PostedInvoiceStatuses = ["Posted", "Issued", "Sent", "Paid", "PartiallyPaid", "Overdue"];
     private static readonly string[] PostedPaymentStatuses = ["Completed", "Reconciled"];
@@ -153,6 +159,24 @@ public class DocumentPostingService : IDocumentPostingService
             new(inventory, 0, cost, $"Stock issued — {number}"),
         };
         return await CreateAsync(tenantId, userId, sourceTable, sourceId, "Stock", date, $"Dispatch {number}", number, currency, lines);
+    }
+
+    public async Task<Guid> PostStockAdjustmentAsync(Guid adjustmentId, string number, DateTime date, decimal value, Guid tenantId, Guid userId)
+    {
+        var live = await LiveJournalAsync(StockAdjustments, adjustmentId, tenantId);
+        if (live != null) return live.Value;
+        value = Math.Round(value, 2);
+        if (value == 0) return Guid.Empty;
+
+        var inventory = await RequireAsync(AccountPurposes.Inventory, tenantId, date);
+        var offset = await _db.AccountDefaults.ResolveAccountIdAsync(AccountPurposes.StockAdjustment, tenantId, date) is { } a && a != Guid.Empty
+            ? a
+            : await RequireAsync(AccountPurposes.CostOfGoodsSold, tenantId, date);
+        var amount = Math.Abs(value);
+        var lines = value > 0
+            ? new List<Line> { new(inventory, amount, 0, $"Stock added — {number}"), new(offset, 0, amount, $"Stock adjustment — {number}") }
+            : new List<Line> { new(offset, amount, 0, $"Stock adjustment — {number}"), new(inventory, 0, amount, $"Stock written off — {number}") };
+        return await CreateAsync(tenantId, userId, StockAdjustments, adjustmentId, "Stock", date, $"Stock adjustment {number}", number, null, lines);
     }
 
     public async Task<int> ReverseAsync(string sourceTable, Guid sourceId, Guid tenantId, Guid userId, string? reason = null)
@@ -285,6 +309,10 @@ public class DocumentPostingService : IDocumentPostingService
 
         // Unique key per attempt: a retry after a reversal posts afresh; two concurrent posts collide on the index.
         var attempt = await _db.Journals.CountAsync(j => j.TenantId == tenantId && j.EntityReferenceTable == table && j.EntityReferenceId == sourceId && j.ReversedFromJournalId == null);
+        // A document without a currency is in the company's currency (never a hard-coded one: FIN-014).
+        if (string.IsNullOrWhiteSpace(currency))
+            currency = await _db.Companies.AsNoTracking().Where(c => c.TenantId == tenantId && !string.IsNullOrEmpty(c.Currency))
+                .Select(c => c.Currency).FirstOrDefaultAsync();
         var id = Guid.NewGuid();
         var journal = new Journal
         {
@@ -296,7 +324,7 @@ public class DocumentPostingService : IDocumentPostingService
             Description = description,
             ReferenceNo = string.IsNullOrWhiteSpace(reference) ? null : reference.Trim(),
             ReferenceDate = date,
-            CurrencyCode = string.IsNullOrWhiteSpace(currency) ? "USD" : currency,
+            CurrencyCode = string.IsNullOrWhiteSpace(currency) ? "USD" : currency.Trim().ToUpperInvariant(),
             ExchangeRate = 1m,
             EntityReferenceTable = table,
             EntityReferenceId = sourceId,

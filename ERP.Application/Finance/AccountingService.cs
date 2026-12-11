@@ -402,6 +402,7 @@ public class AccountingService : IAccountingService
         new("5100", "Cost of goods sold", "Expense", "5000"),
         new("5200", "Purchase returns", "Expense", "5000", true, null, "Credit"),
         new("5300", "Freight in", "Expense", "5000"),
+        new("5400", "Stock adjustments", "Expense", "5000"),
 
         new("6000", "Operating expenses", "Expense", null, false),
         new("6100", "Salaries and wages", "Expense", "6000"),
@@ -432,6 +433,7 @@ public class AccountingService : IAccountingService
         (AccountPurposes.ExchangeGain, "4410"),
         (AccountPurposes.CostOfGoodsSold, "5100"),
         (AccountPurposes.PurchaseReturns, "5200"),
+        (AccountPurposes.StockAdjustment, "5400"),
         (AccountPurposes.DepreciationExpense, "6700"),
         (AccountPurposes.ExchangeLoss, "6900"),
     };

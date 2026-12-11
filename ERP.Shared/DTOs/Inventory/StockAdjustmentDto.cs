@@ -48,6 +48,9 @@ public class StockAdjustmentDetailDto
     public decimal QuantityOnHand { get; set; }
     public decimal QuantityCounted { get; set; }
     public decimal QuantityDifference { get; set; }
+    /// <summary>Quantity added (Increase) or removed (Decrease); unused for a Count.</summary>
+    public decimal Quantity { get; set; }
+    public decimal UnitCost { get; set; }
     public Guid? WarehouseLocationId { get; set; }
     public string? Notes { get; set; }
 }
@@ -57,6 +60,10 @@ public class CreateStockAdjustmentDetailDto
     public Guid ItemId { get; set; }
     public decimal QuantityOnHand { get; set; }
     public decimal QuantityCounted { get; set; }
+    /// <summary>Increase / Decrease: the quantity added or removed. Count: leave empty and give QuantityCounted.</summary>
+    public decimal? Quantity { get; set; }
+    /// <summary>Cost per unit of stock added. Required for an Increase.</summary>
+    public decimal? UnitCost { get; set; }
     public Guid? WarehouseLocationId { get; set; }
     public string? Notes { get; set; }
 }
@@ -67,6 +74,10 @@ public class UpdateStockAdjustmentDetailDto
     public Guid ItemId { get; set; }
     public decimal QuantityOnHand { get; set; }
     public decimal QuantityCounted { get; set; }
+    /// <summary>Increase / Decrease: the quantity added or removed. Count: leave empty and give QuantityCounted.</summary>
+    public decimal? Quantity { get; set; }
+    /// <summary>Cost per unit of stock added. Required for an Increase.</summary>
+    public decimal? UnitCost { get; set; }
     public Guid? WarehouseLocationId { get; set; }
     public string? Notes { get; set; }
 }

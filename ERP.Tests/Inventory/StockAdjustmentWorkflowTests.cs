@@ -75,7 +75,8 @@ public class StockAdjustmentWorkflowTests
         var bal = await new StockBalanceRepository(db).GetByItemAndWarehouseAsync(ItemId, Warehouse, Tenant);
         Assert.Equal(7m, bal!.CurrentQuantity);
 
-        Assert.False(await svc.UpdateAsync(new UpdateStockAdjustmentDto
+        // Only a Draft can be edited or posted; the refusal says so (INV-004).
+        await Assert.ThrowsAsync<ERP.Shared.Exceptions.ValidationException>(() => svc.UpdateAsync(new UpdateStockAdjustmentDto
         {
             Id = id,
             WarehouseId = Warehouse,
@@ -85,7 +86,7 @@ public class StockAdjustmentWorkflowTests
             ]
         }, Tenant, User));
         Assert.False(await svc.DeleteAsync(id, Tenant));
-        Assert.False(await svc.PostAsync(id, Tenant, User));
+        await Assert.ThrowsAsync<ERP.Shared.Exceptions.ValidationException>(() => svc.PostAsync(id, Tenant, User));
     }
 
     [Fact]
@@ -110,6 +111,6 @@ public class StockAdjustmentWorkflowTests
 
         Assert.True(await svc.CancelAsync(id, Tenant, User));
         Assert.Equal("Cancelled", (await svc.GetByIdAsync(id, Tenant))!.Status);
-        Assert.False(await svc.PostAsync(id, Tenant, User));
+        await Assert.ThrowsAsync<ERP.Shared.Exceptions.ValidationException>(() => svc.PostAsync(id, Tenant, User));
     }
 }

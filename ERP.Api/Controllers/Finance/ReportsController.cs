@@ -136,14 +136,16 @@ public class ReportsController : ERP.Api.Abstractions.ControllerBase
     [HttpGet("aged-receivables")]
     [ProducesResponseType(typeof(AgingReportDto), OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> GetAgedReceivables(
-        [FromQuery] DateTime asOfDate, [FromQuery] int[]? agingBuckets = null) =>
-        Ok(await _invoices.GetAgedReceivablesAsync(GetTenantId(), asOfDate, agingBuckets));
+        [FromQuery] DateTime? asOfDate = null, [FromQuery] DateTime? toDate = null, [FromQuery] int[]? agingBuckets = null) =>
+        // RPT-001: no date means today (it used to age everything against 0001-01-01).
+        Ok(await _invoices.GetAgedReceivablesAsync(GetTenantId(), (asOfDate ?? toDate ?? DateTime.UtcNow).Date, agingBuckets));
 
     [HttpGet("aged-payables")]
     [ProducesResponseType(typeof(AgingReportDto), OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> GetAgedPayables(
-        [FromQuery] DateTime asOfDate, [FromQuery] int[]? agingBuckets = null) =>
-        Ok(await _invoices.GetAgedPayablesAsync(GetTenantId(), asOfDate, agingBuckets));
+        [FromQuery] DateTime? asOfDate = null, [FromQuery] DateTime? toDate = null, [FromQuery] int[]? agingBuckets = null) =>
+        // RPT-001: no date means today (it used to age everything against 0001-01-01).
+        Ok(await _invoices.GetAgedPayablesAsync(GetTenantId(), (asOfDate ?? toDate ?? DateTime.UtcNow).Date, agingBuckets));
 
     [HttpGet("cash-flow")]
     [ProducesResponseType(typeof(CashFlowReportDto), OpenApiResponseTypes.Ok)]

@@ -59,7 +59,8 @@ public class Wave2PaymentApplyTests
         var afterPaid = await invoices.GetInvoiceByIdAsync(invoiceId, Tenant);
         Assert.Equal(0m, afterPaid!.Balance);
         Assert.Equal("Paid", afterPaid.Status);
-        Assert.False(await payments.ApplyPaymentToInvoiceAsync(new PaymentApplicationDto
+        // PAY-001: a settled invoice refuses more money, and says why.
+        await Assert.ThrowsAsync<ERP.Shared.Exceptions.ValidationException>(() => payments.ApplyPaymentToInvoiceAsync(new PaymentApplicationDto
         {
             InvoiceId = invoiceId,
             Amount = 1

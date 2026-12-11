@@ -122,10 +122,14 @@ public class StockService : IStockService
             var qty = detail.QuantityDifference != 0
                 ? detail.QuantityDifference
                 : detail.QuantityCounted - detail.QuantityOnHand;
-            var unitCost = await ResolveUnitCostAsync(detail.ItemId, tenantId, null);
+            // Stock added is valued at the line's cost (else the item's); stock removed at the moving average.
+            var unitCost = qty > 0
+                ? await ResolveUnitCostAsync(detail.ItemId, tenantId, detail.UnitCost)
+                : await PeekAverageRateAsync(detail.ItemId, tenantId, dto.WarehouseId);
             await ApplyDeltaAsync(
                 tenantId, dto.WarehouseId, detail.ItemId, qty, unitCost,
-                "Adjustment", dto.CreatedBy, dto.UpdatedBy, null, detail.WarehouseLocationId);
+                "Adjustment", dto.CreatedBy, dto.UpdatedBy, string.IsNullOrWhiteSpace(dto.Reference) ? null : dto.Reference,
+                detail.WarehouseLocationId);
         }
         return true;
     }

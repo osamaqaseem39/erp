@@ -733,6 +733,7 @@ public class InvoiceService : IInvoiceService
     {
         return new InvoiceDto
         {
+            Id = entity.InvoiceId,
             InvoiceId = entity.InvoiceId,
             TenantId = entity.TenantId,
             CustomerId = entity.CustomerId,

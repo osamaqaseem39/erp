@@ -54,7 +54,21 @@ public class StockAdjustmentRepository : IStockAdjustmentRepository
 
     public async Task<bool> UpdateAsync(StockAdjustment entity)
     {
-        _db.StockAdjustments.Update(entity);
+        // INV-004: replaced lines arrive with their id already set, which EF reads as "this row exists" and turns
+        // into an UPDATE of a row that was never inserted (409 on every edit). Mark them Added before any change
+        // detection runs; even _db.Entry() detects changes. A loaded (tracked) adjustment needs no Update().
+        var auto = _db.ChangeTracker.AutoDetectChangesEnabled;
+        _db.ChangeTracker.AutoDetectChangesEnabled = false;
+        try
+        {
+            if (_db.Entry(entity).State == EntityState.Detached)
+                _db.StockAdjustments.Update(entity);
+            else
+                foreach (var line in entity.Lines)
+                    if (_db.Entry(line).State == EntityState.Detached) _db.Entry(line).State = EntityState.Added;
+            _db.ChangeTracker.DetectChanges();
+        }
+        finally { _db.ChangeTracker.AutoDetectChangesEnabled = auto; }
         return await _db.SaveChangesAsync() > 0;
     }
 

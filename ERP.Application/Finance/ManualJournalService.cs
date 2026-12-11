@@ -176,7 +176,8 @@ public class ManualJournalService : IManualJournalService
             IsManual = manual,
             ClosedPeriod = closed,
             CanEdit = manual && closed == null && status.Equals("Draft", StringComparison.OrdinalIgnoreCase),
-            CanReverse = status.Equals("Posted", StringComparison.OrdinalIgnoreCase),
+            // FIN-015: a document's journal is undone through the document (void / credit note), not reversed here.
+            CanReverse = status.Equals("Posted", StringComparison.OrdinalIgnoreCase) && !DocumentJournals.IsDocumentJournal(j.EntityReferenceTable),
             ReversesJournalId = j.ReversedFromJournalId,
             ReversesJournalNumber = reverses,
             ReversedByJournalId = reversedBy?.JournalId,

@@ -91,8 +91,9 @@ public class OperationalReportsController : ERP.Api.Abstractions.ControllerBase
     [HttpGet("sales/aging")]
     [ProducesResponseType(typeof(AgingReportDto), OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> SaleAging(
-        [FromQuery] DateTime asOfDate, [FromQuery] int[]? agingBuckets = null) =>
-        Ok(await _invoices.GetAgedReceivablesAsync(HttpContext.RequireTenantId(), asOfDate, agingBuckets));
+        [FromQuery] DateTime? asOfDate = null, [FromQuery] DateTime? toDate = null, [FromQuery] int[]? agingBuckets = null) =>
+        // RPT-001: no date means today (it used to age everything against 0001-01-01).
+        Ok(await _invoices.GetAgedReceivablesAsync(HttpContext.RequireTenantId(), (asOfDate ?? toDate ?? DateTime.UtcNow).Date, agingBuckets));
 
     [HttpGet("purchase/invoice-summary")]
     [ProducesResponseType(typeof(PurchaseInvoiceSummaryReportDto), OpenApiResponseTypes.Ok)]

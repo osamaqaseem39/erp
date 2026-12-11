@@ -125,6 +125,7 @@ public class JournalsController : ERP.Api.Abstractions.ControllerBase
     {
         var tenantId = GetTenantId();
         var userId = GetUserId();
+        ERP.Application.Finance.DocumentJournals.EnsureManualUndoAllowed(await _accountingService.GetJournalByIdAsync(id, tenantId), "unposted");
         var result = await _accountingService.UnpostJournalAsync(id, tenantId, userId);
         if (result == Guid.Empty)
             return BadRequest(new { error = "Cannot unpost (must be Posted)." });
@@ -144,6 +145,7 @@ public class JournalsController : ERP.Api.Abstractions.ControllerBase
         var tenantId = GetTenantId();
         var userId = GetUserId();
         var reason = dto.ReversalReason ?? dto.Reason;
+        ERP.Application.Finance.DocumentJournals.EnsureManualUndoAllowed(await _accountingService.GetJournalByIdAsync(id, tenantId), "reversed");
         var result = await _accountingService.ReverseJournalAsync(id, tenantId, userId, reason, dto.Date);
         if (result == Guid.Empty)
             return BadRequest(new { error = "Cannot reverse journal." });

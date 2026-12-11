@@ -23,6 +23,10 @@ public static class SalesOrderGate
 
         if (!ApprovedOrLater.Any(s => string.Equals(s, order.Status, StringComparison.OrdinalIgnoreCase)))
             throw new ValidationException(
-                $"Sales order {order.OrderNumber} is {order.Status}. It must be approved before you can create a {document} from it.");
+                $"Sales order {order.OrderNumber} is {order.Status}. It must be approved before you can create {Article(document)} {document} from it.");
     }
+
+    /// <summary>"an invoice", "a dispatch advice".</summary>
+    public static string Article(string noun) =>
+        !string.IsNullOrEmpty(noun) && "aeiouAEIOU".Contains(noun[0]) ? "an" : "a";
 }

@@ -1820,6 +1820,7 @@ public class ERPDbContext : DbContext
         modelBuilder.Entity<StockAdjustmentLine>(entity =>
         {
             entity.HasKey(e => e.Id);
+            entity.Property(e => e.UnitCost).HasPrecision(18, 4);
             entity.HasOne(e => e.Item)
                 .WithMany()
                 .HasForeignKey(e => e.ItemId)

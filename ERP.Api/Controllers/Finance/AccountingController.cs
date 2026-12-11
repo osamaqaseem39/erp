@@ -181,6 +181,7 @@ public class AccountingController : ERP.Api.Abstractions.ControllerBase
     {
         var tenantId = GetTenantId();
         var userId = GetUserId();
+        ERP.Application.Finance.DocumentJournals.EnsureManualUndoAllowed(await _service.GetJournalByIdAsync(id, tenantId), "unposted");
         var result = await _service.UnpostJournalAsync(id, tenantId, userId);
         return result != Guid.Empty ? Ok(new { id = result }) : BadRequest(new { error = "Cannot unpost (must be Posted)." });
     }
@@ -191,6 +192,7 @@ public class AccountingController : ERP.Api.Abstractions.ControllerBase
     {
         var tenantId = GetTenantId();
         var reversedBy = GetUserId();
+        ERP.Application.Finance.DocumentJournals.EnsureManualUndoAllowed(await _service.GetJournalByIdAsync(id, tenantId), "reversed");
         var result = await _service.ReverseJournalAsync(id, tenantId, reversedBy, dto.ReversalReason);
         return result != Guid.Empty ? Ok(new { id = result }) : BadRequest();
     }

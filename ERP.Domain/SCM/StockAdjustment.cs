@@ -26,6 +26,8 @@ public class StockAdjustmentLine : BaseEntity
     public decimal QuantityOnHand { get; set; }
     public decimal QuantityCounted { get; set; }
     public decimal QuantityDifference { get; set; }
+    /// <summary>Cost per unit of stock added (Increase, or a Count surplus). Zero means the item's cost.</summary>
+    public decimal UnitCost { get; set; }
     public Guid? WarehouseLocationId { get; set; }
     public string? Notes { get; set; }
 

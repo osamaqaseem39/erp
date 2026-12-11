@@ -35,6 +35,7 @@ public class PayrollService : IPayrollService
 
         return new PayrollResultDto
         {
+            Id = payrollId,
             PayrollId = payrollId,
             Status = "Draft",
             TotalEmployees = 0,

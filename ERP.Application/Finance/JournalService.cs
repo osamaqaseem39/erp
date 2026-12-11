@@ -72,6 +72,7 @@ public class JournalService : IJournalService
     {
         return new JournalEntryDto
         {
+            Id = entity.EntryId,
             EntryId = entity.EntryId,
             JournalId = entity.JournalId,
             AccountId = entity.AccountId,

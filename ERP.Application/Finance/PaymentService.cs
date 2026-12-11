@@ -1,3 +1,4 @@
+using ERP.Shared.Exceptions;
 using ERP.Application.Interfaces.Finance;
 using ERP.Domain.Finance;
 using ERP.Infrastructure.Database;
@@ -66,21 +67,23 @@ public class PaymentService : IPaymentService
 
         if (dto.RelatedInvoiceId.HasValue && dto.RelatedInvoiceId != Guid.Empty && (dto.Amount ?? 0) > 0)
         {
-            await ApplyPaymentToInvoiceAsync(new PaymentApplicationDto
+            if (!await ApplyPaymentToInvoiceAsync(new PaymentApplicationDto
             {
                 PaymentId = id,
                 InvoiceId = dto.RelatedInvoiceId.Value,
                 Amount = dto.Amount ?? 0
-            }, dto.TenantId, Guid.TryParse(dto.CreatedBy, out var uid) ? uid : Guid.Empty);
+            }, dto.TenantId, Guid.TryParse(dto.CreatedBy, out var uid) ? uid : Guid.Empty))
+                throw new ValidationException("The payment couldn't be applied to the invoice.");
         }
         else if (dto.RelatedBillId.HasValue && dto.RelatedBillId != Guid.Empty && (dto.Amount ?? 0) > 0)
         {
-            await ApplyPaymentToBillAsync(new PaymentApplicationDto
+            if (!await ApplyPaymentToBillAsync(new PaymentApplicationDto
             {
                 PaymentId = id,
                 BillId = dto.RelatedBillId.Value,
                 Amount = dto.Amount ?? 0
-            }, dto.TenantId, Guid.TryParse(dto.CreatedBy, out var uid) ? uid : Guid.Empty);
+            }, dto.TenantId, Guid.TryParse(dto.CreatedBy, out var uid) ? uid : Guid.Empty))
+                throw new ValidationException("The payment couldn't be applied to the bill.");
         }
 
         // A payment saved as completed posts now, in the same transaction: if the ledger refuses
@@ -190,14 +193,27 @@ public class PaymentService : IPaymentService
         return await _repository.UpdateAsync(entity);
     }
 
+    /// <summary>Only a posted document with a balance can be paid, and never for more than it still owes (PAY-001).</summary>
+    private static void EnsurePayable(string number, string kind, string? status, decimal balance, decimal amount, string field)
+    {
+        if (string.Equals(status, "Draft", StringComparison.OrdinalIgnoreCase) || string.Equals(status, "Void", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+            throw ValidationException.ForField(field, $"The {kind} {number} is {status}, so it can't be paid.");
+        if (balance <= 0)
+            throw ValidationException.ForField(field, $"The {kind} {number} is already paid in full.");
+        if (amount > balance)
+            throw ValidationException.ForField("amount", $"{amount:N2} is more than the {balance:N2} still owed on {kind} {number}. Overpayment isn't allowed.");
+    }
+
     public async Task<bool> ApplyPaymentToInvoiceAsync(PaymentApplicationDto dto, Guid tenantId, Guid userId)
     {
         if (tenantId == Guid.Empty || dto.Amount <= 0 || dto.InvoiceId == Guid.Empty) return false;
 
-        var invoice = await _invoiceRepository.GetByIdAsync(dto.InvoiceId, tenantId);
-        if (invoice == null || invoice.Balance <= 0) return false;
+        var invoice = await _invoiceRepository.GetByIdAsync(dto.InvoiceId, tenantId)
+            ?? throw ValidationException.ForField("relatedInvoiceId", "The selected invoice wasn't found.");
+        EnsurePayable(invoice.InvoiceNumber, "invoice", invoice.Status, invoice.Balance, dto.Amount, "relatedInvoiceId");
 
-        var apply = Math.Min(dto.Amount, invoice.Balance);
+        var apply = dto.Amount;
         var ok = await _invoiceRepository.ApplyPaymentAsync(dto.InvoiceId, apply, tenantId);
         if (!ok) return false;
 
@@ -206,6 +222,8 @@ public class PaymentService : IPaymentService
 
         // Compat: keep RelatedInvoiceId for void/refund paths; multi-apply lives on PaymentApplications
         payment.RelatedInvoiceId = dto.InvoiceId;
+        // The receipt belongs to the invoice's customer (customer balance, aged receivables).
+        if ((payment.CustomerId ?? Guid.Empty) == Guid.Empty && invoice.CustomerId != Guid.Empty) payment.CustomerId = invoice.CustomerId;
         payment.Amount = Math.Max(payment.Amount, apply);
         payment.Status = "Completed";
         payment.ProcessedDate = DateTime.UtcNow;
@@ -233,10 +251,11 @@ public class PaymentService : IPaymentService
         var billId = dto.BillId != Guid.Empty ? dto.BillId : dto.InvoiceId;
         if (dto.Amount <= 0 || billId == Guid.Empty) return false;
 
-        var bill = await _invoiceRepository.GetBillByIdAsync(billId, tenantId);
-        if (bill == null || bill.Balance <= 0) return false;
+        var bill = await _invoiceRepository.GetBillByIdAsync(billId, tenantId)
+            ?? throw ValidationException.ForField("relatedBillId", "The selected bill wasn't found.");
+        EnsurePayable(bill.BillNumber, "bill", bill.Status, bill.Balance, dto.Amount, "relatedBillId");
 
-        var apply = Math.Min(dto.Amount, bill.Balance);
+        var apply = dto.Amount;
         var ok = await _invoiceRepository.ApplyPaymentToBillAsync(billId, apply, tenantId);
         if (!ok) return false;
 
@@ -244,6 +263,8 @@ public class PaymentService : IPaymentService
         if (payment == null) return false;
 
         payment.RelatedBillId = billId;
+        var supplier = bill.SupplierId != Guid.Empty ? bill.SupplierId : bill.VendorId;
+        if ((payment.SupplierId ?? Guid.Empty) == Guid.Empty && supplier != Guid.Empty) payment.SupplierId = supplier;
         payment.Status = "Completed";
         payment.ProcessedDate = DateTime.UtcNow;
         payment.ProcessedAt = DateTime.UtcNow;
