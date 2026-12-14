@@ -7,6 +7,9 @@ public abstract class PackagingLineFields : BaseEntity
 {
     public string? Size { get; set; }
     public string? MaterialType { get; set; }
+    /// <summary>Unit of measure for Quantity (e.g. Pcs, Kg, Meter).</summary>
+    public string? Uom { get; set; }
+    public string? FoilType { get; set; }
     public decimal? PET { get; set; }
     public decimal? MPET { get; set; }
     public decimal? LaminationMicron { get; set; }

@@ -1,3 +1,4 @@
+using ERP.Shared.Exceptions;
 using ERP.Infrastructure.Interfaces.CRM;
 using ERP.Application.Common;
 using ERP.Application.Interfaces;
@@ -379,6 +380,7 @@ public class SalesTerritoryService : ISalesTerritoryService
     public async Task<Guid> CreateAsync(CreateSalesTerritoryDto dto, Guid tenantId, Guid userId)
     {
         if (tenantId == Guid.Empty || string.IsNullOrWhiteSpace(dto.TerritoryName)) return Guid.Empty;
+        await EnsureValidParentAsync(Guid.Empty, dto.ParentTerritoryId, tenantId);
         return await _repository.CreateAsync(new SalesTerritory
         {
             Id = Guid.NewGuid(),
@@ -401,7 +403,8 @@ public class SalesTerritoryService : ISalesTerritoryService
         if (dto.TerritoryName != null) e.TerritoryName = dto.TerritoryName;
         e.Description = dto.Description;
         e.ManagerId = dto.ManagerId;
-        e.ParentTerritoryId = dto.ParentTerritoryId == e.Id ? null : dto.ParentTerritoryId;
+        await EnsureValidParentAsync(e.Id, dto.ParentTerritoryId, tenantId);
+        e.ParentTerritoryId = dto.ParentTerritoryId;
         if (dto.IsActive.HasValue) e.IsActive = dto.IsActive.Value;
         e.UpdatedBy = userId.ToString();
         e.UpdatedAt = DateTime.UtcNow;
@@ -410,6 +413,21 @@ public class SalesTerritoryService : ISalesTerritoryService
 
     public async Task<bool> DeleteAsync(Guid id, Guid tenantId)
         => tenantId != Guid.Empty && await _repository.DeleteAsync(id, tenantId);
+
+    /// <summary>A territory cannot be its own parent, nor sit under one of its own sub-territories.</summary>
+    private async Task EnsureValidParentAsync(Guid id, Guid? parentId, Guid tenantId)
+    {
+        if (parentId is null) return;
+        if (parentId == id)
+            throw new ValidationException("A territory cannot be its own parent territory.");
+        var parents = (await _repository.GetAllAsync(tenantId)).ToDictionary(t => t.Id, t => t.ParentTerritoryId);
+        if (!parents.ContainsKey(parentId.Value))
+            throw new ValidationException("The selected parent territory does not exist.");
+        var seen = new HashSet<Guid>();
+        for (Guid? cur = parentId; cur is { } c && seen.Add(c); cur = parents.GetValueOrDefault(c))
+            if (c == id)
+                throw new ValidationException("The parent territory cannot be one of this territory's own sub-territories.");
+    }
 
     private static SalesTerritoryDto Map(SalesTerritory e, (Dictionary<Guid, int> customers, Dictionary<Guid, int> salesmen) counts) => new()
     {

@@ -33,6 +33,11 @@ public class QuoteDto : BaseDto
     public decimal Overhead { get; set; }
     public string? DiscountType { get; set; }
     public decimal DiscountAmount { get; set; }
+    /// <summary>Approved pre-cost this quote was priced from (and that pre-cost's enquiry).</summary>
+    public Guid? SalePreCostId { get; set; }
+    public string? SalePreCostNumber { get; set; }
+    public Guid? SaleEnquiryId { get; set; }
+    public string? SaleEnquiryNumber { get; set; }
     public List<QuoteLineDto> QuoteLines { get; set; } = new();
 }
 
@@ -61,6 +66,8 @@ public class CreateQuoteDto : CreateDto
     public decimal Overhead { get; set; }
     public string? DiscountType { get; set; }
     public decimal DiscountAmount { get; set; }
+    /// <summary>Approved pre-cost to price this quote from.</summary>
+    public Guid? SalePreCostId { get; set; }
     public List<CreateQuoteLineDto> QuoteLines { get; set; } = new();
 }
 
@@ -88,5 +95,7 @@ public class UpdateQuoteDto : UpdateDto
     public decimal? Overhead { get; set; }
     public string? DiscountType { get; set; }
     public decimal? DiscountAmount { get; set; }
+    /// <summary>Approved pre-cost to price this quote from.</summary>
+    public Guid? SalePreCostId { get; set; }
     public List<CreateQuoteLineDto> QuoteLines { get; set; } = new();
 }

@@ -311,7 +311,7 @@ public class SalePreCostRepository : ISalePreCostRepository
     {
         if (tenantId == Guid.Empty) return null;
         var q = _db.SalePreCosts.AsQueryable();
-        if (includeLines) q = q.Include(x => x.Lines);
+        if (includeLines) q = q.Include(x => x.Lines).Include(x => x.Customer).Include(x => x.SaleEnquiry).Include(x => x.Quote);
         return await q.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId);
     }
 
@@ -319,6 +319,7 @@ public class SalePreCostRepository : ISalePreCostRepository
     {
         if (tenantId == Guid.Empty) return Array.Empty<SalePreCost>();
         return await _db.SalePreCosts.AsNoTracking()
+            .Include(x => x.Lines).Include(x => x.Customer).Include(x => x.SaleEnquiry).Include(x => x.Quote)
             .Where(x => x.TenantId == tenantId)
             .OrderByDescending(x => x.PreCostDate)
             .ToListAsync();

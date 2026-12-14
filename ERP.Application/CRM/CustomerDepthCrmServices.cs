@@ -285,6 +285,7 @@ public class SaleEnquiryService : ISaleEnquiryService
     {
         if (tenantId == Guid.Empty) return Guid.Empty;
         ValidateLines(dto.Lines);
+        if (dto.EstimatedValue is < 0) throw new ValidationException("Estimated value cannot be negative.");
         var entity = new SaleEnquiry
         {
             TenantId = tenantId,
@@ -293,6 +294,7 @@ public class SaleEnquiryService : ISaleEnquiryService
             EnquiryDate = dto.EnquiryDate?.Date ?? DateTime.UtcNow.Date,
             Status = "Draft",
             ReferenceNo = dto.ReferenceNo,
+            EstimatedValue = dto.EstimatedValue,
             Notes = dto.Notes,
             CreatedBy = userId.ToString(),
             Lines = (dto.Lines ?? []).Select(l => ToLine(l, tenantId)).ToList()
@@ -312,6 +314,7 @@ public class SaleEnquiryService : ISaleEnquiryService
         entity.CustomerId = dto.CustomerId;
         entity.EnquiryDate = dto.EnquiryDate?.Date ?? entity.EnquiryDate;
         entity.ReferenceNo = dto.ReferenceNo;
+        entity.EstimatedValue = dto.EstimatedValue;
         entity.Notes = dto.Notes;
         entity.UpdatedBy = userId.ToString();
         if (!await _repo.UpdateAsync(entity)) return false;
@@ -421,6 +424,8 @@ public class SaleEnquiryService : ISaleEnquiryService
         Quantity = dto.Quantity,
         Size = dto.Size,
         MaterialType = dto.MaterialType,
+            Uom = dto.Uom,
+            FoilType = dto.FoilType,
         PET = dto.PET,
         MPET = dto.MPET,
         LaminationMicron = dto.LaminationMicron,
@@ -444,6 +449,8 @@ public class SaleEnquiryService : ISaleEnquiryService
             Quantity = l.Quantity,
             Size = l.Size,
             MaterialType = l.MaterialType,
+                Uom = l.Uom,
+                FoilType = l.FoilType,
             PET = l.PET,
             MPET = l.MPET,
             LaminationMicron = l.LaminationMicron,
@@ -472,6 +479,7 @@ public class SaleEnquiryService : ISaleEnquiryService
             : string.IsNullOrWhiteSpace(e.Customer.CustomerName) ? e.Customer.CompanyName : e.Customer.CustomerName,
         LineCount = e.Lines.Count,
         TotalQuantity = e.Lines.Sum(l => l.Quantity),
+        EstimatedValue = e.EstimatedValue,
         CreatedBy = e.CreatedBy,
         RejectionReason = e.RejectionReason,
         IsActive = e.IsActive,
@@ -531,6 +539,8 @@ public class SalePreCostService : ISalePreCostService
                 Quantity = l.Quantity,
                 Size = l.Size,
                 MaterialType = l.MaterialType,
+                Uom = l.Uom,
+                FoilType = l.FoilType,
                 PET = l.PET,
                 MPET = l.MPET,
                 LaminationMicron = l.LaminationMicron,
@@ -647,6 +657,8 @@ public class SalePreCostService : ISalePreCostService
             UnitRate = unitRate,
             Size = dto.Size,
             MaterialType = dto.MaterialType,
+            Uom = dto.Uom,
+            FoilType = dto.FoilType,
             PET = dto.PET,
             MPET = dto.MPET,
             LaminationMicron = dto.LaminationMicron,
@@ -674,8 +686,12 @@ public class SalePreCostService : ISalePreCostService
             FohCost = l.FohCost,
             MarginPercent = l.MarginPercent,
             UnitRate = l.UnitRate,
+            LineCost = l.Quantity * (l.MaterialCost + l.ProcessCost + l.FohCost),
+            LineAmount = l.Quantity * l.UnitRate,
             Size = l.Size,
             MaterialType = l.MaterialType,
+                Uom = l.Uom,
+                FoilType = l.FoilType,
             PET = l.PET,
             MPET = l.MPET,
             LaminationMicron = l.LaminationMicron,
@@ -690,7 +706,25 @@ public class SalePreCostService : ISalePreCostService
         return dto;
     }
 
-    private static SalePreCostDto MapHeader(SalePreCost e) => new()
+    private static SalePreCostDto MapHeader(SalePreCost e)
+    {
+        var cost = e.Lines.Sum(l => l.Quantity * (l.MaterialCost + l.ProcessCost + l.FohCost));
+        var amount = e.Lines.Sum(l => l.Quantity * l.UnitRate);
+        var dto = MapHeaderCore(e);
+        dto.CustomerName = e.Customer == null ? null
+            : string.IsNullOrWhiteSpace(e.Customer.CustomerName) ? e.Customer.CompanyName : e.Customer.CustomerName;
+        dto.SaleEnquiryNumber = e.SaleEnquiry?.EnquiryNumber;
+        dto.QuoteNumber = e.Quote?.QuoteNumber;
+        dto.LineCount = e.Lines.Count;
+        dto.TotalQuantity = e.Lines.Sum(l => l.Quantity);
+        dto.TotalCost = Math.Round(cost, 2);
+        dto.TotalAmount = Math.Round(amount, 2);
+        dto.MarginAmount = Math.Round(amount - cost, 2);
+        dto.MarginPercent = cost > 0 ? Math.Round((amount - cost) * 100m / cost, 1) : null;
+        return dto;
+    }
+
+    private static SalePreCostDto MapHeaderCore(SalePreCost e) => new()
     {
         Id = e.Id,
         TenantId = e.TenantId,

@@ -44,6 +44,8 @@ public class ActivityService : IActivityService
         if (tenantId == Guid.Empty) return Guid.Empty;
         var entity = MapToEntity(dto);
         entity.TenantId = tenantId;
+        // Unassigned activities belong to whoever logs them.
+        if (entity.AssignedToUserId == Guid.Empty && userId != Guid.Empty) entity.AssignedToUserId = userId;
         // ERP-FIX-5: always start Open
         entity.Status = "Open";
         entity.CreatedBy = userId != Guid.Empty ? userId.ToString() : dto.CreatedBy;
@@ -60,7 +62,9 @@ public class ActivityService : IActivityService
         if (!IsOpen(entity.Status)) return false;
 
         var previousStatus = entity.Status;
+        var previousAssignee = entity.AssignedToUserId;
         MapToEntity(dto, entity);
+        if (entity.AssignedToUserId == Guid.Empty) entity.AssignedToUserId = previousAssignee;
         // ERP-FIX-5: status only via complete/cancel
         entity.Status = previousStatus;
         entity.UpdatedBy = userId != Guid.Empty ? userId.ToString() : dto.UpdatedBy;

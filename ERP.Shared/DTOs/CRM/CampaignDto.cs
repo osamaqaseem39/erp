@@ -18,9 +18,16 @@ public class CampaignDto : BaseDto
     public string? Currency { get; set; }
     public string? TargetAudience { get; set; }
     public string? Goals { get; set; }
+    public Guid? OwnerUserId { get; set; }
     public DateTime? LaunchDate { get; set; }
     public DateTime? PausedDate { get; set; }
     public DateTime? CompletedDate { get; set; }
+    /// <summary>Actual spend ÷ actual responses.</summary>
+    public decimal? CostPerResponse { get; set; }
+    /// <summary>Actual spend as a percentage of budget.</summary>
+    public decimal? BudgetUsedPercent { get; set; }
+    /// <summary>Actual responses as a percentage of expected responses.</summary>
+    public decimal? ResponseRatePercent { get; set; }
     public new bool? IsActive { get; set; } = true;
 }
 
@@ -40,6 +47,7 @@ public class CreateCampaignDto : CreateDto
     public string? Currency { get; set; }
     public string? TargetAudience { get; set; }
     public string? Goals { get; set; }
+    public Guid? OwnerUserId { get; set; }
 }
 
 public class UpdateCampaignDto : UpdateDto
@@ -58,4 +66,5 @@ public class UpdateCampaignDto : UpdateDto
     public string? Currency { get; set; }
     public string? TargetAudience { get; set; }
     public string? Goals { get; set; }
+    public Guid? OwnerUserId { get; set; }
 }

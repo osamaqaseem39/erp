@@ -48,14 +48,72 @@ public class QuoteService : IQuoteService
     {
         if (tenantId == Guid.Empty) return null;
         var entity = await _repository.GetByIdAsync(id, tenantId);
-        return entity != null ? MapToDto(entity) : null;
+        if (entity == null) return null;
+        var dto = MapToDto(entity);
+        await WithPreCostsAsync([dto], tenantId);
+        return dto;
     }
 
     public async Task<IEnumerable<QuoteDto>> GetAllAsync(Guid tenantId)
     {
         if (tenantId == Guid.Empty) return [];
         var entities = await _repository.GetAllAsync(tenantId);
-        return entities.Select(MapToDto);
+        var list = entities.Select(MapToDto).ToList();
+        await WithPreCostsAsync(list, tenantId);
+        return list;
+    }
+
+    private async Task WithPreCostsAsync(IReadOnlyCollection<QuoteDto> quotes, Guid tenantId)
+    {
+        if (_db == null || quotes.Count == 0) return;
+        var links = await _db.SalePreCosts.AsNoTracking()
+            .Where(p => p.TenantId == tenantId && p.QuoteId != null)
+            .Select(p => new { p.Id, p.PreCostNumber, p.QuoteId, p.SaleEnquiryId, EnquiryNumber = p.SaleEnquiry != null ? p.SaleEnquiry.EnquiryNumber : null, p.CreatedAt })
+            .ToListAsync();
+        var byQuote = links.GroupBy(l => l.QuoteId!.Value)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(l => l.CreatedAt).First());
+        foreach (var q in quotes)
+        {
+            if (!byQuote.TryGetValue(q.Id, out var l)) continue;
+            q.SalePreCostId = l.Id;
+            q.SalePreCostNumber = l.PreCostNumber;
+            q.SaleEnquiryId = l.SaleEnquiryId;
+            q.SaleEnquiryNumber = l.EnquiryNumber;
+        }
+    }
+
+    /// <summary>Points the chosen approved pre-cost at this quote (and releases any other one).</summary>
+    private async Task LinkPreCostAsync(Quote quote, Guid? preCostId, Guid tenantId)
+    {
+        if (_db == null) return;
+        var current = await _db.SalePreCosts.Where(p => p.TenantId == tenantId && p.QuoteId == quote.Id).ToListAsync();
+        foreach (var p in current.Where(p => p.Id != preCostId)) p.QuoteId = null;
+        if (preCostId is { } id && current.All(p => p.Id != id))
+        {
+            var pc = await _db.SalePreCosts.FirstOrDefaultAsync(p => p.Id == id && p.TenantId == tenantId)
+                ?? throw new ERP.Shared.Exceptions.ValidationException("The selected pre-cost does not exist.");
+            if (!string.Equals(pc.Status, "Approved", StringComparison.OrdinalIgnoreCase))
+                throw new ERP.Shared.Exceptions.ValidationException($"Pre-cost {pc.PreCostNumber} must be approved before it can be quoted.");
+            if (pc.QuoteId != null && pc.QuoteId != quote.Id)
+                throw new ERP.Shared.Exceptions.ValidationException($"Pre-cost {pc.PreCostNumber} is already linked to another quote.");
+            if (pc.CustomerId != null && quote.CustomerId != null && pc.CustomerId != quote.CustomerId)
+                throw new ERP.Shared.Exceptions.ValidationException($"Pre-cost {pc.PreCostNumber} is for a different customer.");
+            pc.QuoteId = quote.Id;
+        }
+        await _db.SaveChangesAsync();
+    }
+
+    private async Task EnsurePreCostLinkableAsync(Guid? preCostId, Guid? customerId, Guid tenantId)
+    {
+        if (_db == null || preCostId is not { } id) return;
+        var pc = await _db.SalePreCosts.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id && p.TenantId == tenantId)
+            ?? throw new ERP.Shared.Exceptions.ValidationException("The selected pre-cost does not exist.");
+        if (!string.Equals(pc.Status, "Approved", StringComparison.OrdinalIgnoreCase))
+            throw new ERP.Shared.Exceptions.ValidationException($"Pre-cost {pc.PreCostNumber} must be approved before it can be quoted.");
+        if (pc.QuoteId != null)
+            throw new ERP.Shared.Exceptions.ValidationException($"Pre-cost {pc.PreCostNumber} is already linked to another quote.");
+        if (pc.CustomerId != null && customerId != null && pc.CustomerId != customerId)
+            throw new ERP.Shared.Exceptions.ValidationException($"Pre-cost {pc.PreCostNumber} is for a different customer.");
     }
 
     public async Task<Guid> CreateAsync(CreateQuoteDto dto, Guid tenantId, Guid userId)
@@ -69,10 +127,16 @@ public class QuoteService : IQuoteService
         if (string.IsNullOrWhiteSpace(entity.QuoteNumber))
             entity.QuoteNumber = await _numbers.NextAsync("crm.quote");
         await CopyCustomerTermsAsync(entity, tenantId);
+        await EnsurePreCostLinkableAsync(dto.SalePreCostId, entity.CustomerId, tenantId);
 
         ApplyLineTotals(entity, dto.QuoteLines);
         var quoteId = await _repository.CreateAsync(entity);
         await SaveLinesAsync(quoteId, tenantId, dto.QuoteLines);
+        if (dto.SalePreCostId != null && quoteId != Guid.Empty)
+        {
+            entity.Id = quoteId;
+            await LinkPreCostAsync(entity, dto.SalePreCostId, tenantId);
+        }
         return quoteId;
     }
 
@@ -92,7 +156,9 @@ public class QuoteService : IQuoteService
         ApplyLineTotals(entity, dto.QuoteLines);
         await _lineRepository.DeleteByQuoteIdAsync(entity.Id, tenantId);
         await SaveLinesAsync(entity.Id, tenantId, dto.QuoteLines);
-        return await _repository.UpdateAsync(entity);
+        var ok = await _repository.UpdateAsync(entity);
+        if (ok) await LinkPreCostAsync(entity, dto.SalePreCostId, tenantId);
+        return ok;
     }
 
     public async Task<bool> DeleteAsync(Guid id, Guid tenantId)

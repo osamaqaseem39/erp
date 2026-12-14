@@ -46,6 +46,11 @@ public class CampaignService : ICampaignService
         entity.TenantId = tenantId;
         // ERP-FIX-5: always start Draft
         entity.Status = "Draft";
+        // Nothing has been spent or received before the campaign runs.
+        entity.ActualCost = null;
+        entity.ActualResponse = null;
+        if (entity.OwnerUserId is null && userId != Guid.Empty) entity.OwnerUserId = userId;
+        ValidateAmounts(entity);
         entity.CreatedBy = userId != Guid.Empty ? userId.ToString() : dto.CreatedBy;
         return await _repository.CreateAsync(entity);
     }
@@ -55,11 +60,24 @@ public class CampaignService : ICampaignService
         if (tenantId == Guid.Empty) return false;
         var entity = await _repository.GetByIdAsync(dto.Id, tenantId);
         if (entity == null) return false;
-        if (!string.Equals(DocumentWorkflow.Normalize(entity.Status), "Draft", StringComparison.OrdinalIgnoreCase))
+        var status = DocumentWorkflow.Normalize(entity.Status);
+        if (string.Equals(status, "Cancelled", StringComparison.OrdinalIgnoreCase))
             return false;
+        if (!string.Equals(status, "Draft", StringComparison.OrdinalIgnoreCase))
+        {
+            // Once launched, only the results and the owner can still be recorded.
+            entity.ActualCost = dto.ActualCost;
+            entity.ActualResponse = dto.ActualResponse;
+            entity.OwnerUserId = dto.OwnerUserId ?? entity.OwnerUserId;
+            ValidateAmounts(entity);
+            entity.UpdatedBy = userId != Guid.Empty ? userId.ToString() : dto.UpdatedBy;
+            entity.UpdatedAt = DateTime.UtcNow;
+            return await _repository.UpdateAsync(entity);
+        }
 
         var previousStatus = entity.Status;
         MapToEntity(dto, entity);
+        ValidateAmounts(entity);
         // ERP-FIX-5: status only via launch/pause/complete/cancel
         entity.Status = previousStatus;
         entity.UpdatedBy = userId != Guid.Empty ? userId.ToString() : dto.UpdatedBy;
@@ -177,6 +195,16 @@ public class CampaignService : ICampaignService
             Currency = entity.Currency,
             TargetAudience = entity.TargetAudience,
             Goals = entity.Goals,
+            ExpectedResponse = entity.ExpectedResponse,
+            ActualCost = entity.ActualCost,
+            ActualResponse = entity.ActualResponse,
+            OwnerUserId = entity.OwnerUserId,
+            CostPerResponse = entity.ActualCost is { } c && entity.ActualResponse is > 0
+                ? Math.Round(c / entity.ActualResponse.Value, 2) : null,
+            BudgetUsedPercent = entity.ActualCost is { } a && entity.Budget is > 0
+                ? Math.Round(a * 100m / entity.Budget.Value, 1) : null,
+            ResponseRatePercent = entity.ActualResponse is { } r && entity.ExpectedResponse is > 0
+                ? Math.Round(r * 100m / entity.ExpectedResponse.Value, 1) : null,
             LaunchDate = entity.LaunchDate,
             PausedDate = entity.PausedDate,
             CompletedDate = entity.CompletedDate,
@@ -204,6 +232,8 @@ public class CampaignService : ICampaignService
             Currency = dto.Currency,
             TargetAudience = dto.TargetAudience,
             Goals = dto.Goals,
+            ExpectedResponse = dto.ExpectedResponse,
+            OwnerUserId = dto.OwnerUserId,
             CreatedBy = !string.IsNullOrEmpty(dto.CreatedBy) ? dto.CreatedBy : null
         };
     }
@@ -219,7 +249,21 @@ public class CampaignService : ICampaignService
         entity.Currency = dto.Currency;
         entity.TargetAudience = dto.TargetAudience;
         entity.Goals = dto.Goals;
+        entity.ExpectedResponse = dto.ExpectedResponse;
+        entity.ActualCost = dto.ActualCost;
+        entity.ActualResponse = dto.ActualResponse;
+        entity.OwnerUserId = dto.OwnerUserId ?? entity.OwnerUserId;
         entity.UpdatedBy = !string.IsNullOrEmpty(dto.UpdatedBy) ? dto.UpdatedBy : null;
         entity.UpdatedAt = DateTime.UtcNow;
+    }
+
+    private static void ValidateAmounts(Campaign c)
+    {
+        var problems = new List<string>();
+        if (c.Budget is < 0) problems.Add("Budget cannot be negative.");
+        if (c.ActualCost is < 0) problems.Add("Actual spend cannot be negative.");
+        if (c.ExpectedResponse is < 0 || c.ActualResponse is < 0) problems.Add("Responses cannot be negative.");
+        if (c.EndDate.HasValue && c.EndDate.Value.Date < c.StartDate.Date) problems.Add("End date cannot be before the start date.");
+        if (problems.Count > 0) throw new ERP.Shared.Exceptions.ValidationException("Campaign is invalid", problems);
     }
 }

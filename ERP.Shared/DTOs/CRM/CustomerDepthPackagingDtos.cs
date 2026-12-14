@@ -67,6 +67,8 @@ public class PackagingLineSpecDto
 {
     public string? Size { get; set; }
     public string? MaterialType { get; set; }
+    public string? Uom { get; set; }
+    public string? FoilType { get; set; }
     public decimal? PET { get; set; }
     public decimal? MPET { get; set; }
     public decimal? LaminationMicron { get; set; }
@@ -106,6 +108,8 @@ public class SaleEnquiryDto : BaseDto
     public string? CustomerName { get; set; }
     public int LineCount { get; set; }
     public decimal TotalQuantity { get; set; }
+    /// <summary>Customer's expected order value, for pipeline reporting.</summary>
+    public decimal? EstimatedValue { get; set; }
     public string? CreatedBy { get; set; }
     public string? RejectionReason { get; set; }
     /// <summary>The pre-cost built from this enquiry, if any.</summary>
@@ -124,6 +128,7 @@ public class CreateSaleEnquiryDto
     public Guid? CustomerId { get; set; }
     public DateTime? EnquiryDate { get; set; }
     public string? ReferenceNo { get; set; }
+    public decimal? EstimatedValue { get; set; }
     public string? Notes { get; set; }
     public List<CreateSaleEnquiryLineDto> Lines { get; set; } = new();
 }
@@ -145,6 +150,10 @@ public class SalePreCostLineDto : PackagingLineSpecDto
     public decimal MarginPercent { get; set; }
     public decimal UnitRate { get; set; }
     public string? Notes { get; set; }
+    /// <summary>Quantity × (material + process + FOH).</summary>
+    public decimal LineCost { get; set; }
+    /// <summary>Quantity × unit rate.</summary>
+    public decimal LineAmount { get; set; }
 }
 
 public class CreateSalePreCostLineDto : PackagingLineSpecDto
@@ -169,6 +178,15 @@ public class SalePreCostDto : BaseDto
     public DateTime PreCostDate { get; set; }
     public string Status { get; set; } = "Draft";
     public string? Notes { get; set; }
+    public string? CustomerName { get; set; }
+    public string? SaleEnquiryNumber { get; set; }
+    public string? QuoteNumber { get; set; }
+    public int LineCount { get; set; }
+    public decimal TotalQuantity { get; set; }
+    public decimal TotalCost { get; set; }
+    public decimal TotalAmount { get; set; }
+    public decimal MarginAmount { get; set; }
+    public decimal? MarginPercent { get; set; }
     public List<SalePreCostLineDto> Lines { get; set; } = new();
 }
 

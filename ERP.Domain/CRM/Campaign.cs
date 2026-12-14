@@ -21,4 +21,6 @@ public class Campaign : BaseEntity
     public DateTime? LaunchDate { get; set; }
     public DateTime? PausedDate { get; set; }
     public DateTime? CompletedDate { get; set; }
+    /// <summary>User responsible for the campaign.</summary>
+    public Guid? OwnerUserId { get; set; }
 }
