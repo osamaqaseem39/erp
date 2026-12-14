@@ -9,6 +9,7 @@ public class OpportunityDto : BaseDto
     public string? Title { get; set; }
     public Guid? CustomerId { get; set; }
     public Guid? LeadId { get; set; }
+    public Guid? CampaignId { get; set; }
     public string? Stage { get; set; } = "Prospecting";
     public string? Status { get; set; } = "Open";
     public decimal? EstimatedValue { get; set; }
@@ -41,6 +42,7 @@ public class CreateOpportunityDto : CreateDto
     public string? Title { get; set; }
     public Guid? CustomerId { get; set; }
     public Guid? LeadId { get; set; }
+    public Guid? CampaignId { get; set; }
     public string? Stage { get; set; } = "Prospecting";
     public string? Status { get; set; } = "Open";
     public decimal? EstimatedValue { get; set; }
@@ -64,6 +66,7 @@ public class UpdateOpportunityDto : UpdateDto
     public string? Title { get; set; }
     public Guid? CustomerId { get; set; }
     public Guid? LeadId { get; set; }
+    public Guid? CampaignId { get; set; }
     public string? Stage { get; set; } = "Prospecting";
     public string? Status { get; set; } = "Open";
     public decimal? EstimatedValue { get; set; }

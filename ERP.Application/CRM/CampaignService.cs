@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using ERP.Application.Common;
 using ERP.Application.Interfaces.CRM;
 using ERP.Domain.CRM;
@@ -19,24 +20,56 @@ public class CampaignService : ICampaignService
         };
 
     private readonly ICampaignRepository _repository;
+    private readonly ERP.Infrastructure.Database.ERPDbContext? _db;
 
-    public CampaignService(ICampaignRepository repository)
+    public CampaignService(ICampaignRepository repository, ERP.Infrastructure.Database.ERPDbContext? db = null)
     {
         _repository = repository;
+        _db = db;
+    }
+
+    private static readonly string[] WonStatuses = ["Won", "Converted"];
+
+    /// <summary>Fills lead / opportunity counts, won revenue and ROI from records tagged with each campaign.</summary>
+    private async Task<List<CampaignDto>> WithResultsAsync(IEnumerable<CampaignDto> campaigns, Guid tenantId)
+    {
+        var list = campaigns.ToList();
+        if (_db == null || list.Count == 0) return list;
+        var ids = list.Select(c => c.Id).ToList();
+        var leads = await _db.Leads.AsNoTracking()
+            .Where(l => l.TenantId == tenantId && l.CampaignId != null && ids.Contains(l.CampaignId.Value))
+            .Select(l => new { l.CampaignId, l.Status }).ToListAsync();
+        var opps = await _db.Opportunities.AsNoTracking()
+            .Where(o => o.TenantId == tenantId && o.CampaignId != null && ids.Contains(o.CampaignId.Value))
+            .Select(o => new { o.CampaignId, o.Status, o.Amount }).ToListAsync();
+        foreach (var c in list)
+        {
+            var ls = leads.Where(l => l.CampaignId == c.Id).ToList();
+            var os = opps.Where(o => o.CampaignId == c.Id).ToList();
+            c.LeadCount = ls.Count;
+            c.ConvertedLeadCount = ls.Count(l => string.Equals(l.Status, "Converted", StringComparison.OrdinalIgnoreCase));
+            c.OpportunityCount = os.Count;
+            var won = os.Where(o => WonStatuses.Contains(o.Status, StringComparer.OrdinalIgnoreCase)).ToList();
+            c.WonCount = won.Count;
+            c.WonRevenue = won.Sum(o => o.Amount);
+            c.PipelineValue = os.Where(o => string.Equals(o.Status, "Open", StringComparison.OrdinalIgnoreCase)).Sum(o => o.Amount);
+            c.RoiPercent = c.ActualCost is > 0 ? Math.Round((c.WonRevenue - c.ActualCost.Value) * 100m / c.ActualCost.Value, 1) : null;
+        }
+        return list;
     }
 
     public async Task<CampaignDto?> GetByIdAsync(Guid id, Guid tenantId)
     {
         if (tenantId == Guid.Empty) return null;
         var entity = await _repository.GetByIdAsync(id, tenantId);
-        return entity != null ? MapToDto(entity) : null;
+        return entity != null ? (await WithResultsAsync([MapToDto(entity)], tenantId))[0] : null;
     }
 
     public async Task<IEnumerable<CampaignDto>> GetAllAsync(Guid tenantId)
     {
         if (tenantId == Guid.Empty) return [];
         var entities = await _repository.GetAllAsync(tenantId);
-        return entities.Select(MapToDto);
+        return await WithResultsAsync(entities.Select(MapToDto), tenantId);
     }
 
     public async Task<Guid> CreateAsync(CreateCampaignDto dto, Guid tenantId, Guid userId)

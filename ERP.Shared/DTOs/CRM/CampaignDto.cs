@@ -28,6 +28,17 @@ public class CampaignDto : BaseDto
     public decimal? BudgetUsedPercent { get; set; }
     /// <summary>Actual responses as a percentage of expected responses.</summary>
     public decimal? ResponseRatePercent { get; set; }
+    /// <summary>Leads and opportunities tagged with this campaign.</summary>
+    public int LeadCount { get; set; }
+    public int ConvertedLeadCount { get; set; }
+    public int OpportunityCount { get; set; }
+    public int WonCount { get; set; }
+    /// <summary>Value of open opportunities from this campaign.</summary>
+    public decimal PipelineValue { get; set; }
+    /// <summary>Value of won opportunities from this campaign.</summary>
+    public decimal WonRevenue { get; set; }
+    /// <summary>(Won revenue − actual spend) ÷ actual spend × 100.</summary>
+    public decimal? RoiPercent { get; set; }
     public new bool? IsActive { get; set; } = true;
 }
 

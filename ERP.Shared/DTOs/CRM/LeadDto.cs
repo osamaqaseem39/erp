@@ -15,6 +15,7 @@ public class LeadDto : BaseDto
     public string? State { get; set; }
     public string? Country { get; set; }
     public string LeadSource { get; set; } = string.Empty;
+    public Guid? CampaignId { get; set; }
     public string Source { get; set; } = string.Empty;
     public string Status { get; set; } = "New";
     public string Priority { get; set; } = "Medium";
@@ -52,6 +53,7 @@ public class CreateLeadDto : CreateDto
     public string? State { get; set; }
     public string? Country { get; set; }
     public string LeadSource { get; set; } = string.Empty;
+    public Guid? CampaignId { get; set; }
     public string Source { get; set; } = string.Empty;
     public string Status { get; set; } = "New";
     public string Priority { get; set; } = "Medium";
@@ -83,6 +85,7 @@ public class UpdateLeadDto : UpdateDto
     public string? State { get; set; }
     public string? Country { get; set; }
     public string LeadSource { get; set; } = string.Empty;
+    public Guid? CampaignId { get; set; }
     public string Source { get; set; } = string.Empty;
     public string Status { get; set; } = "New";
     public string Priority { get; set; } = "Medium";

@@ -25,6 +25,8 @@ public class Opportunity : BaseEntity
     public string? Description { get; set; }
     public string? Notes { get; set; }
     public string? Source { get; set; }
+    /// <summary>Marketing campaign this came from (drives campaign ROI).</summary>
+    public Guid? CampaignId { get; set; }
     public Guid? AssignedTo { get; set; }
     public Guid? AssignedToUserId { get; set; }
     

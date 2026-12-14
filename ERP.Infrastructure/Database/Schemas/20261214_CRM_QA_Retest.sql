@@ -14,3 +14,12 @@ IF OBJECT_ID(N'dbo.Campaigns', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.Campaigns'
     ALTER TABLE dbo.Campaigns ADD OwnerUserId uniqueidentifier NULL;
 IF OBJECT_ID(N'CRM.Campaigns', N'U') IS NOT NULL AND COL_LENGTH(N'CRM.Campaigns', N'OwnerUserId') IS NULL
     ALTER TABLE CRM.Campaigns ADD OwnerUserId uniqueidentifier NULL;
+-- Campaign attribution on leads and opportunities (campaign ROI).
+IF OBJECT_ID(N'dbo.Leads', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.Leads', N'CampaignId') IS NULL
+    ALTER TABLE dbo.Leads ADD CampaignId uniqueidentifier NULL;
+IF OBJECT_ID(N'CRM.Leads', N'U') IS NOT NULL AND COL_LENGTH(N'CRM.Leads', N'CampaignId') IS NULL
+    ALTER TABLE CRM.Leads ADD CampaignId uniqueidentifier NULL;
+IF OBJECT_ID(N'dbo.Opportunities', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.Opportunities', N'CampaignId') IS NULL
+    ALTER TABLE dbo.Opportunities ADD CampaignId uniqueidentifier NULL;
+IF OBJECT_ID(N'CRM.Opportunities', N'U') IS NOT NULL AND COL_LENGTH(N'CRM.Opportunities', N'CampaignId') IS NULL
+    ALTER TABLE CRM.Opportunities ADD CampaignId uniqueidentifier NULL;

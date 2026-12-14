@@ -257,6 +257,7 @@ public class OpportunityService : IOpportunityService
             CustomerName = entity.Customer == null ? null
                 : string.IsNullOrWhiteSpace(entity.Customer.CustomerName) ? entity.Customer.CompanyName : entity.Customer.CustomerName,
             LeadId = entity.LeadId,
+            CampaignId = entity.CampaignId,
             LeadName = entity.Lead == null ? null
                 : string.IsNullOrWhiteSpace(entity.Lead.CompanyName) ? $"{entity.Lead.FirstName} {entity.Lead.LastName}".Trim() : entity.Lead.CompanyName,
             Description = entity.Description,
@@ -292,6 +293,7 @@ public class OpportunityService : IOpportunityService
         {
             TenantId = dto.TenantId,
             LeadId = dto.LeadId,
+            CampaignId = dto.CampaignId,
             Status = "Open",
             CreatedBy = dto.CreatedBy
         };
@@ -308,6 +310,7 @@ public class OpportunityService : IOpportunityService
             dto.Description, dto.Stage ?? entity.Stage, dto.Probability,
             dto.Amount ?? dto.EstimatedValue ?? entity.Amount, dto.Currency ?? entity.Currency, dto.ExpectedCloseDate,
             dto.AssignedToUserId ?? dto.AssignedTo, dto.Source, dto.Notes);
+        entity.CampaignId = dto.CampaignId;
         entity.UpdatedBy = dto.UpdatedBy;
         entity.UpdatedAt = DateTime.UtcNow;
     }

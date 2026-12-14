@@ -122,4 +122,33 @@ public class CrmQaRetest1214Tests
         Assert.Equal(300, header.MarginAmount);
         Assert.Equal(30.0m, header.MarginPercent);
     }
+
+    [Fact]
+    public async Task Campaign_Roi_FromTaggedLeadsAndOpportunities()
+    {
+        await using var db = Db();
+        var svc = new CampaignService(new CampaignRepository(db, new FixedTenant()), db);
+        var id = await svc.CreateAsync(new CreateCampaignDto { TenantId = Tenant, CampaignName = "Expo", CampaignType = "Event", Budget = 100_000 }, Tenant, User);
+        Assert.True(await svc.LaunchAsync(id, Tenant, User));
+        Assert.True(await svc.UpdateAsync(new UpdateCampaignDto { Id = id, ActualCost = 50_000, ActualResponse = 3 }, Tenant, User));
+
+        db.Leads.AddRange(
+            new ERP.Domain.CRM.Lead { Id = Guid.NewGuid(), TenantId = Tenant, FirstName = "A", CampaignId = id, Status = "Converted" },
+            new ERP.Domain.CRM.Lead { Id = Guid.NewGuid(), TenantId = Tenant, FirstName = "B", CampaignId = id, Status = "New" },
+            new ERP.Domain.CRM.Lead { Id = Guid.NewGuid(), TenantId = Tenant, FirstName = "C", Status = "New" });
+        db.Opportunities.AddRange(
+            new ERP.Domain.CRM.Opportunity { Id = Guid.NewGuid(), TenantId = Tenant, CampaignId = id, Status = "Won", Amount = 120_000 },
+            new ERP.Domain.CRM.Opportunity { Id = Guid.NewGuid(), TenantId = Tenant, CampaignId = id, Status = "Open", Amount = 30_000 },
+            new ERP.Domain.CRM.Opportunity { Id = Guid.NewGuid(), TenantId = Tenant, CampaignId = id, Status = "Lost", Amount = 99_000 });
+        await db.SaveChangesAsync();
+
+        var c = (await svc.GetAllAsync(Tenant)).Single();
+        Assert.Equal(2, c.LeadCount);
+        Assert.Equal(1, c.ConvertedLeadCount);
+        Assert.Equal(3, c.OpportunityCount);
+        Assert.Equal(1, c.WonCount);
+        Assert.Equal(120_000, c.WonRevenue);
+        Assert.Equal(30_000, c.PipelineValue);
+        Assert.Equal(140.0m, c.RoiPercent); // (120k − 50k) ÷ 50k
+    }
 }

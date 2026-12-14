@@ -173,6 +173,7 @@ public class LeadService : ILeadService
             OpportunityName = displayName,
             Title = displayName,
             LeadId = lead.Id,
+            CampaignId = lead.CampaignId,
             Description = lead.Notes,
             Stage = "Qualification",
             Status = "Open",
@@ -284,6 +285,7 @@ public class LeadService : ILeadService
         PostalCode = entity.PostalCode,
         Industry = entity.Industry,
         LeadSource = SourceOf(entity),
+        CampaignId = entity.CampaignId,
         Source = SourceOf(entity),
         Status = entity.Status,
         Priority = entity.Priority,
@@ -322,6 +324,7 @@ public class LeadService : ILeadService
             dto.Address, dto.City, dto.State, dto.Country, dto.PostalCode, dto.Industry,
             Coalesce(dto.LeadSource, dto.Source), dto.Priority, dto.EstimatedValue, dto.LastContactDate,
             dto.AssignedToUserId ?? dto.AssignedToId ?? dto.AssignedTo, dto.Notes);
+        entity.CampaignId = dto.CampaignId;
         return entity;
     }
 
@@ -334,6 +337,7 @@ public class LeadService : ILeadService
             // Last contact is maintained from logged activities, not typed on the edit form.
             entity.LastContactDate ?? dto.LastContactDate,
             dto.AssignedToUserId ?? dto.AssignedToId ?? dto.AssignedTo, dto.Notes);
+        entity.CampaignId = dto.CampaignId;
         entity.UpdatedBy = dto.UpdatedBy;
         entity.UpdatedAt = DateTime.UtcNow;
     }
