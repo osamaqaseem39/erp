@@ -58,9 +58,8 @@ public class CrmQaRetest1214Tests
         Assert.Equal("Expo", live.CampaignName);          // header frozen once launched
         Assert.Equal(100_000, live.Budget);
         Assert.Equal(40_000, live.ActualCost);
-        Assert.Equal(2_000, live.CostPerResponse);
+        Assert.Null(live.ActualResponse);               // typed value ignored; counted from leads
         Assert.Equal(40.0m, live.BudgetUsedPercent);
-        Assert.Equal(40.0m, live.ResponseRatePercent);
 
         await Assert.ThrowsAsync<ValidationException>(() => svc.UpdateAsync(new UpdateCampaignDto { Id = id, ActualCost = -1 }, Tenant, User));
     }
@@ -144,6 +143,8 @@ public class CrmQaRetest1214Tests
 
         var c = (await svc.GetAllAsync(Tenant)).Single();
         Assert.Equal(2, c.LeadCount);
+        Assert.Equal(2, c.ActualResponse);
+        Assert.Equal(25_000, c.CostPerResponse);
         Assert.Equal(1, c.ConvertedLeadCount);
         Assert.Equal(3, c.OpportunityCount);
         Assert.Equal(1, c.WonCount);

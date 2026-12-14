@@ -53,6 +53,10 @@ public class CampaignService : ICampaignService
             c.WonCount = won.Count;
             c.WonRevenue = won.Sum(o => o.Amount);
             c.PipelineValue = os.Where(o => string.Equals(o.Status, "Open", StringComparison.OrdinalIgnoreCase)).Sum(o => o.Amount);
+            // Leads generated is the count of leads tagged with the campaign, not a typed figure.
+            c.ActualResponse = c.LeadCount;
+            c.CostPerResponse = c.ActualCost is { } spend && c.LeadCount > 0 ? Math.Round(spend / c.LeadCount, 2) : null;
+            c.ResponseRatePercent = c.ExpectedResponse is > 0 ? Math.Round(c.LeadCount * 100m / c.ExpectedResponse.Value, 1) : null;
             c.RoiPercent = c.ActualCost is > 0 ? Math.Round((c.WonRevenue - c.ActualCost.Value) * 100m / c.ActualCost.Value, 1) : null;
         }
         return list;
@@ -100,7 +104,6 @@ public class CampaignService : ICampaignService
         {
             // Once launched, only the results and the owner can still be recorded.
             entity.ActualCost = dto.ActualCost;
-            entity.ActualResponse = dto.ActualResponse;
             entity.OwnerUserId = dto.OwnerUserId ?? entity.OwnerUserId;
             ValidateAmounts(entity);
             entity.UpdatedBy = userId != Guid.Empty ? userId.ToString() : dto.UpdatedBy;
@@ -284,7 +287,6 @@ public class CampaignService : ICampaignService
         entity.Goals = dto.Goals;
         entity.ExpectedResponse = dto.ExpectedResponse;
         entity.ActualCost = dto.ActualCost;
-        entity.ActualResponse = dto.ActualResponse;
         entity.OwnerUserId = dto.OwnerUserId ?? entity.OwnerUserId;
         entity.UpdatedBy = !string.IsNullOrEmpty(dto.UpdatedBy) ? dto.UpdatedBy : null;
         entity.UpdatedAt = DateTime.UtcNow;
