@@ -194,6 +194,8 @@ public class IncomingInspectionLineDto
     public string? Uom { get; set; }
     public string Criticality { get; set; } = "Major";
     public bool? Passed { get; set; }
+    /// <summary>Pass | Fail | blank (not tested yet).</summary>
+    public string? Outcome { get; set; }
     public string? Remarks { get; set; }
 }
 
@@ -242,6 +244,8 @@ public class SaveIncomingInspectionLineDto
     public string? Uom { get; set; }
     public string? Criticality { get; set; }
     public bool? Passed { get; set; }
+    /// <summary>Pass | Fail | blank (not tested yet). Wins over Passed when given.</summary>
+    public string? Outcome { get; set; }
     public string? Remarks { get; set; }
 }
 

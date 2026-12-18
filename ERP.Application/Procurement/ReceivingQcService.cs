@@ -297,6 +297,7 @@ public sealed class ReceivingQcService : IReceivingQcService
 
     public async Task<IReadOnlyList<QcParameterDto>> GetQcParametersAsync(Guid tenantId, string? materialType)
     {
+        await EnsureSeededAsync(tenantId);
         var query = _db.QcParameters.AsNoTracking().Where(p => p.TenantId == tenantId);
         if (!string.IsNullOrWhiteSpace(materialType)) query = query.Where(p => p.MaterialType == materialType);
         return (await query.OrderBy(p => p.MaterialType).ThenBy(p => p.SortOrder).ThenBy(p => p.MaterialCategory).ToListAsync())
@@ -360,6 +361,13 @@ public sealed class ReceivingQcService : IReceivingQcService
         return added;
     }
 
+    /// <summary>A company's first use of the library starts it from the standard set.</summary>
+    private async Task EnsureSeededAsync(Guid tenantId)
+    {
+        if (!await _db.QcParameters.AnyAsync(p => p.TenantId == tenantId))
+            await SeedQcParametersAsync(tenantId, Guid.Empty);
+    }
+
     // ================= inspections =================
 
     public async Task<IReadOnlyList<IncomingInspectionDto>> GetInspectionsAsync(Guid tenantId)
@@ -399,6 +407,7 @@ public sealed class ReceivingQcService : IReceivingQcService
             CreatedBy = userId.ToString(),
         };
         // Start from the tenant's parameter library for this material type.
+        await EnsureSeededAsync(tenantId);
         var parameters = await _db.QcParameters.AsNoTracking()
             .Where(p => p.TenantId == tenantId && p.IsActive && p.MaterialType == materialType)
             .OrderBy(p => p.SortOrder).ToListAsync();
@@ -440,6 +449,10 @@ public sealed class ReceivingQcService : IReceivingQcService
         if (dto.Remarks != null) inspection.Remarks = dto.Remarks;
         if (dto.Lines != null)
         {
+            // Lines edited in a grid come back without their parameter link: keep it by parameter name.
+            var links = inspection.Lines.Where(l => l.QcParameterId != null)
+                .GroupBy(l => l.Parameter, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First().QcParameterId, StringComparer.OrdinalIgnoreCase);
             _db.IncomingInspectionLines.RemoveRange(inspection.Lines);
             inspection.Lines.Clear();
             foreach (var l in dto.Lines.Where(l => !string.IsNullOrWhiteSpace(l.Parameter)))
@@ -448,13 +461,20 @@ public sealed class ReceivingQcService : IReceivingQcService
                 {
                     TenantId = tenantId,
                     InspectionId = inspection.Id,
-                    QcParameterId = l.QcParameterId,
+                    QcParameterId = l.QcParameterId ?? links.GetValueOrDefault(l.Parameter.Trim()),
                     Parameter = l.Parameter.Trim(),
                     SpecLimit = l.SpecLimit,
                     Result = l.Result,
                     Uom = l.Uom,
                     Criticality = NormalizeCriticality(l.Criticality),
-                    Passed = l.Passed,
+                    Passed = l.Outcome?.Trim().ToLowerInvariant() switch
+                    {
+                        "pass" => true,
+                        "fail" => false,
+                        "" => null,
+                        null => l.Passed,
+                        _ => throw ValidationException.ForField("lines", "Outcome must be Pass, Fail or blank."),
+                    },
                     Remarks = l.Remarks,
                     CreatedBy = userId.ToString(),
                 });
@@ -716,6 +736,7 @@ public sealed class ReceivingQcService : IReceivingQcService
                     Uom = l.Uom,
                     Criticality = l.Criticality,
                     Passed = l.Passed,
+                    Outcome = l.Passed switch { true => "Pass", false => "Fail", null => "" },
                     Remarks = l.Remarks,
                 }).ToList(),
             };

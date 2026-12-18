@@ -128,6 +128,23 @@ public class ReceivingQcTests
     }
 
     [Fact]
+    public async Task OutcomeColumn_DrivesPassed_AndKeepsParameterLinks()
+    {
+        var w = await SetupAsync();
+        var lot = await QuarantinedLotAsync(w);
+        var insp = await w.Svc.CreateInspectionAsync(new CreateIncomingInspectionDto { QuarantineReceiptId = lot.Id }, Tenant, User);
+        var updated = await w.Svc.UpdateInspectionAsync(insp.Id, new UpdateIncomingInspectionDto
+        {
+            DocumentsVerified = true,
+            // as a grid sends it back: no ids, outcome as text
+            Lines = insp.Lines.Select(l => new SaveIncomingInspectionLineDto { Parameter = l.Parameter, Criticality = l.Criticality, Outcome = "Pass" }).ToList(),
+        }, Tenant, User);
+        Assert.All(updated.Lines, l => { Assert.True(l.Passed); Assert.Equal("Pass", l.Outcome); Assert.NotNull(l.QcParameterId); });
+        var done = await w.Svc.DecideInspectionAsync(insp.Id, new InspectionDecisionDto { Decision = "Approved" }, Tenant, User);
+        Assert.Equal(90, done.ReleasedQty);
+    }
+
+    [Fact]
     public async Task Release_Blocked_BeforeQcDecision()
     {
         var w = await SetupAsync();
