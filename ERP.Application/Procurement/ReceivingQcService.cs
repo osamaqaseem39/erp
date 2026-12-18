@@ -138,7 +138,7 @@ public sealed class ReceivingQcService : IReceivingQcService
             throw new ConflictException($"Gate pass {pass.GatePassNumber} is {pass.Status}; arrival can only be recorded once, after gate-in.");
         foreach (var input in dto.Lines ?? [])
         {
-            var line = pass.Lines.FirstOrDefault(l => l.Id == input.LineId)
+            var line = FindLine(pass, input.LineId, input.ItemId)
                 ?? throw ValidationException.ForField("lines", "A line does not belong to this gate pass.");
             if (input.DeliveredQty < 0) throw ValidationException.ForField("lines", "Delivered quantity cannot be negative.");
             line.DeliveredQty = input.DeliveredQty;
@@ -170,7 +170,8 @@ public sealed class ReceivingQcService : IReceivingQcService
         var now = DateTime.UtcNow;
         foreach (var line in pass.Lines.Where(l => l.DeliveredQty > 0))
         {
-            var input = dto.Lines?.FirstOrDefault(i => i.LineId == line.Id);
+            var input = dto.Lines?.FirstOrDefault(i => i.LineId == line.Id)
+                ?? dto.Lines?.FirstOrDefault(i => i.LineId is null && i.ItemId == line.ItemId);
             var receipt = new QuarantineReceipt
             {
                 TenantId = tenantId,
@@ -533,6 +534,11 @@ public sealed class ReceivingQcService : IReceivingQcService
         return await q.FirstOrDefaultAsync(g => g.Id == id && g.TenantId == tenantId)
             ?? throw new NotFoundException("Gate pass not found.");
     }
+
+    private static InwardGatePassLine? FindLine(InwardGatePass pass, Guid? lineId, Guid? itemId) =>
+        lineId is Guid id && id != Guid.Empty
+            ? pass.Lines.FirstOrDefault(l => l.Id == id)
+            : pass.Lines.FirstOrDefault(l => l.ItemId == itemId);
 
     private async Task<IncomingInspection> LoadInspectionAsync(Guid id, Guid tenantId) =>
         await _db.IncomingInspections.Include(i => i.Lines).FirstOrDefaultAsync(i => i.Id == id && i.TenantId == tenantId)

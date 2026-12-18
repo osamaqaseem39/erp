@@ -76,7 +76,9 @@ public class SaveInwardGatePassDto
 
 public class ArrivalLineDto
 {
-    public Guid LineId { get; set; }
+    /// <summary>Gate pass line; or leave empty and give ItemId.</summary>
+    public Guid? LineId { get; set; }
+    public Guid? ItemId { get; set; }
     public decimal DeliveredQty { get; set; }
     public string? InitialCondition { get; set; }
 }
@@ -90,7 +92,9 @@ public class RecordArrivalDto
 
 public class QuarantineLineInputDto
 {
-    public Guid LineId { get; set; }
+    /// <summary>Gate pass line; or leave empty and give ItemId.</summary>
+    public Guid? LineId { get; set; }
+    public Guid? ItemId { get; set; }
     public string? BatchLotNumber { get; set; }
     public DateTime? ExpiryRetestDate { get; set; }
     public string? LabelTagNumber { get; set; }
