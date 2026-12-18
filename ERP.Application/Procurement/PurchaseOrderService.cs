@@ -23,11 +23,14 @@ public class PurchaseOrderService : IPurchaseOrderService
 
     private readonly IPurchaseOrderRepository _repository;
     private readonly IPurchaseOrderDetailRepository _detailRepository;
+    private readonly IVendorSelectionService? _vendorSelection;
 
     public PurchaseOrderService(
         IPurchaseOrderRepository repository,
-        IPurchaseOrderDetailRepository detailRepository)
+        IPurchaseOrderDetailRepository detailRepository,
+        IVendorSelectionService? vendorSelection = null)
     {
+        _vendorSelection = vendorSelection;
         _repository = repository;
         _detailRepository = detailRepository;
     }
@@ -136,6 +139,12 @@ public class PurchaseOrderService : IPurchaseOrderService
             return false;
         // ERP-FIX-6: creator cannot final-approve
         DocumentWorkflow.EnsureNotSameActor(entity.CreatedBy, userId, "purchase order");
+        // Client control: no purchase order before vendor/sample approval (procurement.vendorApprovalGate).
+        if (_vendorSelection != null)
+        {
+            var lines = await _detailRepository.GetByPurchaseOrderIdAsync(entity.Id, tenantId);
+            await _vendorSelection.EnsurePoMayIssueAsync(entity, lines.Select(l => l.ItemId));
+        }
 
         entity.Status = "Issued";
         entity.ApprovedBy = userId.ToString();

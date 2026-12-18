@@ -194,6 +194,9 @@ public class ERPDbContext : DbContext
     public DbSet<PurchaseOrderDetail> PurchaseOrderDetails { get; set; }
     public DbSet<PurchaseInvoice> PurchaseInvoices { get; set; }
     public DbSet<PurchaseInvoiceDetail> PurchaseInvoiceDetails { get; set; }
+    public DbSet<SupplierSample> SupplierSamples { get; set; }
+    public DbSet<SupplierSampleTest> SupplierSampleTests { get; set; }
+    public DbSet<VendorEvaluation> VendorEvaluations { get; set; }
     public DbSet<InwardGatePass> InwardGatePasses { get; set; }
     public DbSet<InwardGatePassLine> InwardGatePassLines { get; set; }
     public DbSet<QuarantineReceipt> QuarantineReceipts { get; set; }
@@ -1524,6 +1527,19 @@ public class ERPDbContext : DbContext
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
+        modelBuilder.Entity<SupplierSample>(entity =>
+        {
+            entity.ToTable("SupplierSamples");
+            foreach (var p in new[] { "QuotedUnitPrice", "FreightCost", "Moq", "SampleQty" })
+                entity.Property(p).HasPrecision(18, 4);
+            entity.HasMany(e => e.Tests).WithOne(t => t.Sample).HasForeignKey(t => t.SampleId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<SupplierSampleTest>().ToTable("SupplierSampleTests");
+        modelBuilder.Entity<VendorEvaluation>(entity =>
+        {
+            entity.ToTable("VendorEvaluations");
+            entity.Property(e => e.WeightedScore).HasPrecision(9, 2);
+        });
         modelBuilder.Entity<InwardGatePass>(entity =>
         {
             entity.ToTable("InwardGatePasses");

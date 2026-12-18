@@ -79,6 +79,7 @@ public static class SettingsCatalog
     public const string ThreeWayMatchKey = "procurement.threeWayMatch";
     public const string ThreeWayMatchToleranceKey = "procurement.threeWayMatchTolerancePercent";
     public const string IncomingQcGateKey = "procurement.incomingQcGate";
+    public const string VendorApprovalGateKey = "procurement.vendorApprovalGate";
     public const string AllowUnpostKey = "sales.allowUnpost";
     public const string EnforceBudgetKey = "finance.enforceBudget";
     public const string RequireOpenPeriodKey = "finance.requireOpenPeriod";
@@ -169,6 +170,8 @@ public static class SettingsCatalog
             "When true, purchase invoice approve requires PO+GRN qty/price within tolerance. Default off (SMB-safe)."),
         new(ThreeWayMatchToleranceKey, Procurement, "Three-way match tolerance %", SettingType.Number, "2",
             "Allowed variance percent between PO, GRN and PI.", Min: 0, Max: 100),
+        new(VendorApprovalGateKey, Procurement, "Vendor & sample approval before PO", SettingType.Boolean, "false",
+            "When true, a purchase order can only be approved if its vendor has an approved evaluation and an approved sample for every item."),
         new(IncomingQcGateKey, Procurement, "Quarantine & QC before GRN", SettingType.Boolean, "false",
             "When true, a GRN can only be posted if it was raised by QA release of a quarantined lot (gate pass -> quarantine -> QC -> release)."),
         new(AllowUnpostKey, Sales, "Allow sales invoice unpost", SettingType.Boolean, "false",

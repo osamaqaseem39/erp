@@ -24,6 +24,8 @@ public static class SequenceCatalog
         new("sales.dispatchAdvice", "Dispatch advices", "DA", 5, ResetPolicies.FiscalYear),
         new("sales.invoice", "Sales invoices", "INV", 5, ResetPolicies.FiscalYear),
         new("finance.payment", "Payments and receipts", "PAY", 5, ResetPolicies.FiscalYear),
+        new("procurement.supplierSample", "Supplier samples / quotations", "SMP", 5, ResetPolicies.FiscalYear),
+        new("procurement.vendorEvaluation", "Vendor evaluations", "VE", 5, ResetPolicies.FiscalYear),
         new("procurement.gatePass", "Inward gate passes", "GP", 5, ResetPolicies.FiscalYear),
         new("procurement.quarantine", "Quarantine receipts", "QR", 5, ResetPolicies.FiscalYear),
         new("procurement.incomingInspection", "Incoming QC inspections", "QCI", 5, ResetPolicies.FiscalYear),
