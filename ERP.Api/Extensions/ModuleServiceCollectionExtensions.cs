@@ -411,6 +411,7 @@ public static class ModuleServiceCollectionExtensions
         services.AddScoped<ERP.Application.Interfaces.Procurement.IGoodsReceiptNoteService, GoodsReceiptNoteService>();
         services.AddScoped<ERP.Application.Interfaces.Procurement.IRequestForQuotationService, RequestForQuotationService>();
         services.AddScoped<ERP.Application.Interfaces.Procurement.IPurchaseReturnService, PurchaseReturnService>();
+        services.AddScoped<ERP.Application.Procurement.IReceivingQcService, ERP.Application.Procurement.ReceivingQcService>();
         services.AddScoped<ERP.Application.Interfaces.Procurement.IPurchaseDebitNoteService, PurchaseDebitNoteService>();
         services.AddScoped<ERP.Infrastructure.Interfaces.Procurement.ILandedCostVoucherRepository, ERP.Infrastructure.Repositories.Procurement.LandedCostVoucherRepository>();
         services.AddScoped<ERP.Infrastructure.Interfaces.Procurement.IVendorContractRepository, ERP.Infrastructure.Repositories.Procurement.VendorContractRepository>();

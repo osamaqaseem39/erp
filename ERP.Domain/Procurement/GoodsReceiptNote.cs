@@ -13,6 +13,8 @@ public class GoodsReceiptNote : BaseEntity
     public Guid ReceivedByUserId { get; set; }
     public string Status { get; set; } = "Draft"; // Draft, Verified, Posted
     public string Remarks { get; set; } = string.Empty;
+    /// <summary>Set when the GRN was raised by QA release of a quarantine receipt.</summary>
+    public Guid? QuarantineReceiptId { get; set; }
     
     // Navigation properties
     public virtual Core.Company Company { get; set; } = null!;

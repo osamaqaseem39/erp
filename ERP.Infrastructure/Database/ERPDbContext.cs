@@ -194,6 +194,12 @@ public class ERPDbContext : DbContext
     public DbSet<PurchaseOrderDetail> PurchaseOrderDetails { get; set; }
     public DbSet<PurchaseInvoice> PurchaseInvoices { get; set; }
     public DbSet<PurchaseInvoiceDetail> PurchaseInvoiceDetails { get; set; }
+    public DbSet<InwardGatePass> InwardGatePasses { get; set; }
+    public DbSet<InwardGatePassLine> InwardGatePassLines { get; set; }
+    public DbSet<QuarantineReceipt> QuarantineReceipts { get; set; }
+    public DbSet<QcParameter> QcParameters { get; set; }
+    public DbSet<IncomingInspection> IncomingInspections { get; set; }
+    public DbSet<IncomingInspectionLine> IncomingInspectionLines { get; set; }
     public DbSet<PurchaseReturn> PurchaseReturns { get; set; }
     public DbSet<PurchaseReturnLine> PurchaseReturnLines { get; set; }
     public DbSet<PurchaseDebitNote> PurchaseDebitNotes { get; set; }
@@ -1517,6 +1523,34 @@ public class ERPDbContext : DbContext
                 .HasForeignKey(e => e.InvoiceId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
+
+        modelBuilder.Entity<InwardGatePass>(entity =>
+        {
+            entity.ToTable("InwardGatePasses");
+            entity.HasKey(e => e.Id);
+            entity.HasMany(e => e.Lines).WithOne(l => l.GatePass).HasForeignKey(l => l.GatePassId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<InwardGatePassLine>(entity =>
+        {
+            entity.ToTable("InwardGatePassLines");
+            foreach (var p in new[] { "DeclaredQty", "PoQty", "DeliveredQty", "ShortQty", "ExcessQty" })
+                entity.Property(p).HasPrecision(18, 4);
+        });
+        modelBuilder.Entity<QuarantineReceipt>(entity =>
+        {
+            entity.ToTable("QuarantineReceipts");
+            foreach (var p in new[] { "ReceivedQty", "ApprovedQty", "RejectedQty" })
+                entity.Property(p).HasPrecision(18, 4);
+        });
+        modelBuilder.Entity<QcParameter>().ToTable("QcParameters");
+        modelBuilder.Entity<IncomingInspection>(entity =>
+        {
+            entity.ToTable("IncomingInspections");
+            entity.Property(e => e.ReleasedQty).HasPrecision(18, 4);
+            entity.Property(e => e.RejectedQty).HasPrecision(18, 4);
+            entity.HasMany(e => e.Lines).WithOne(l => l.Inspection).HasForeignKey(l => l.InspectionId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<IncomingInspectionLine>().ToTable("IncomingInspectionLines");
 
         modelBuilder.Entity<PurchaseReturn>(entity =>
         {

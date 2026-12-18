@@ -24,6 +24,7 @@ public class GoodsReceiptNoteService : IGoodsReceiptNoteService
     private readonly IPurchaseOrderDetailRepository _purchaseOrderDetailRepository;
     private readonly IStockService _stockService;
     private readonly IPutawayTaskService? _putaway;
+    private readonly IReceivingQcService? _receivingQc;
 
     public GoodsReceiptNoteService(
         IGoodsReceiptNoteRepository repository,
@@ -31,8 +32,10 @@ public class GoodsReceiptNoteService : IGoodsReceiptNoteService
         IPurchaseOrderRepository purchaseOrderRepository,
         IPurchaseOrderDetailRepository purchaseOrderDetailRepository,
         IStockService stockService,
-        IPutawayTaskService? putaway = null)
+        IPutawayTaskService? putaway = null,
+        IReceivingQcService? receivingQc = null)
     {
+        _receivingQc = receivingQc;
         _repository = repository;
         _detailRepository = detailRepository;
         _purchaseOrderRepository = purchaseOrderRepository;
@@ -131,6 +134,8 @@ public class GoodsReceiptNoteService : IGoodsReceiptNoteService
         var details = (await _detailRepository.GetByGrnIdAsync(id, tenantId)).ToList();
         if (details.Count == 0) return false;
         if (entity.WarehouseId == Guid.Empty) return false;
+        // Client control: no stock release before QC disposition (procurement.incomingQcGate).
+        if (_receivingQc != null) await _receivingQc.EnsureGrnMayPostAsync(entity);
 
         var stockLines = details
             .Where(d => d.QuantityReceived > 0)
