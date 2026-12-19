@@ -1,0 +1,140 @@
+# Client audit — procurement controls (Khyber Chemical / Parley Cosmetics)
+
+Last updated: 2026-12-19
+
+The client supplied an audit pack: *Enterprise Resource Planning Forms Sheet* (30 forms) and the
+*Khyber Chemical ERP Procurement Flowchart*. This page records how each form maps to the ERP, which
+rules are enforced, and what is still open.
+
+## Approach (user decision, 2026-12-18)
+
+- Built in the core ERP, not a fork. Any tenant can use the screens.
+- The strict client gates sit behind **per-company settings, default off**, so other tenants keep
+  today's behaviour.
+- Delivered in phases: Receiving & QC → Vendor selection → PO controls → (Finance) → (Planning).
+
+## Control principles from the flowchart
+
+| Principle | Where it is enforced | Setting |
+|---|---|---|
+| No PO before vendor and sample approval | `PurchaseOrderService.ApproveAsync` and the last approval level → `VendorSelectionService.EnsurePoMayIssueAsync` | `procurement.vendorApprovalGate` |
+| PO issued only through the approval hierarchy | `PoControlService.EnsureDirectApproveAllowedAsync`; final level issues the PO | `procurement.poControls` |
+| No stock release before QC disposition and GRN | `GoodsReceiptNoteService.ApproveAsync` → `ReceivingQcService.EnsureGrnMayPostAsync` | `procurement.incomingQcGate` |
+| No payment before 3-way match | Existing match check on purchase invoices only; no HOLD register or linked voucher yet | `procurement.threeWayMatch` (existing) |
+
+All three new settings are in Settings → Procurement and default to `false`.
+
+## Form-by-form map
+
+| # | Client form | ERP screen (portal) | Status |
+|---|---|---|---|
+| 1 | Sales Forecast | — | Not built (planning phase) |
+| 2 | Demand Forecast | — | Not built (planning phase) |
+| 3 | Production Plan | — | Not built (planning phase) |
+| 4 | Purchase Requisition | Sourcing → Purchase requisitions | Existing |
+| 5 | RFQ & Sample Request | Sourcing → Requests for quotation | Existing (sample request is captured on the quotation & sample record) |
+| 6 | Quote & Sample Receipt | Vendor selection → Quotations & samples | Phase 2 |
+| 7 | Sample to Quality | Quotations & samples → *Send to QC* | Phase 2 |
+| 8 | Sample QC Decision | Quotations & samples → *Approve / Conditional / Reject* | Phase 2 |
+| 9 | Vendor Criteria | Vendor scorecards (client weights) | Phase 2 |
+| 10 | Bid Comparison | Vendor selection → Bid comparison | Phase 2 |
+| 11 | Vendor Scorecard | Vendor selection → Vendor scorecards | Phase 2 |
+| 12 | PO Register | Purchasing → Purchase orders | Phase 3 (fields added) |
+| 13 | PO Line Items | Purchase order lines | Phase 3 (fields added) |
+| 14 | PO Delivery Schedule | PO controls → Delivery schedules | Phase 3 |
+| 15 | PO Approval Workflow | PO controls → PO approvals | Phase 3 |
+| 16 | Packaging PO | Purchase order → *Print PDF* (packaging layout) | Phase 3 |
+| 17 | Chemical PO | Purchase order → *Print PDF* (chemical layout) | Phase 3 |
+| 18 | PO Conversion | PO controls → PR / quote to PO | Phase 3 |
+| 19 | PO Print Form | Purchase order → *Print PDF* | Phase 3 |
+| 20 | PO Send to Vendor | PO controls → Send PO to vendor | Phase 3 (record only, no email) |
+| 21 | Gate Pass | Receiving & QC → Inward gate passes | Phase 1 |
+| 22 | Supply Arrival | Gate pass → *Record arrival* | Phase 1 |
+| 23 | Quarantine Store | Receiving & QC → Quarantine | Phase 1 |
+| 24 | Packaging Quality Parameters | Receiving & QC → QC parameters | Phase 1 (client's 18 rows seeded) |
+| 25 | Chemical QC Parameters | Receiving & QC → QC parameters | Phase 1 (client sheet was blank; 7 suggested rows) |
+| 26 | QA QC Chemical | Receiving & QC → Incoming inspections | Phase 1 |
+| 27 | QA QC Packaging | Receiving & QC → Incoming inspections | Phase 1 |
+| 28 | Warehouse Transfer | Existing stock transfer / GRN putaway | Partly covered (client form fields not mirrored) |
+| 29 | Goods Receipt Note (GRN) | Purchasing → Goods receipts (raised by QA release) | Existing + Phase 1 link |
+| 30 | Supplier Invoice | Purchasing → Purchase invoices | Existing |
+| — | 3-Way Matching | — | Not built as a register with HOLD (finance phase) |
+| — | Accounts Payment | Existing payments, not linked to a match | Not built (finance phase) |
+
+Dropdown values (PO types, schedule types, delivery types, confirmations, dispatch methods,
+acknowledgements, approval roles) are copied from the workbook's data validations.
+
+## Phase 1 — Receiving & incoming QC
+
+Flow: **gate pass** (needs an issued PO; lines default to the PO's open lines) → **arrival** (short /
+excess computed) → **quarantine** (one receipt per line) → **incoming inspection** (pre-filled from the
+QC parameter library) → **decision** → **QA release** → draft **GRN** with `QuarantineReceiptId` and
+the PO unit price.
+
+- Approve needs every line tested (Pass / Fail), no failed *Critical* parameter, and documents
+  verified (COA / SDS / TDS) for chemicals.
+- With `procurement.incomingQcGate` on, a GRN can only be approved if it came from a QA release.
+- API: `api/procurement/gate-passes`, `quarantine`, `qc-parameters`, `incoming-inspections`.
+- Code: `ReceivingQcService`, `ReceivingQcController`, `Schemas/20261218_Receiving_QC.sql`.
+- Tests: `ERP.Tests/Procurement/ReceivingQcTests.cs`.
+
+## Phase 2 — Vendor selection
+
+- **Quotation & sample**: one record per vendor and item (price, freight, MOQ, lead time, validity,
+  sample, TDS / COA / SDS, Pass / Fail tests). Send to QC → Approved / Conditional (CAPA ref) / Rejected.
+  Approval needs every test passed, and documents for chemicals.
+- **Scorecard**: client weights Quality 30, Commercial 20, Delivery 15, Technical 10, Capacity 10,
+  Compliance 5, Service 5, Risk 5 (scores 1–5, total out of 100) and three mandatory gates (Quality,
+  Capacity, Compliance). Submit → approve / reject; the preparer can't approve.
+- **Bid comparison**: GREEN only with an approved sample, an approved scorecard, passing gates and a
+  valid quote; ranked by evaluated cost per RFQ and item. Selecting a bid that isn't rank 1 needs a
+  reason.
+- With `procurement.vendorApprovalGate` on, a PO can't be issued unless the vendor has an approved
+  scorecard and an approved sample for every item.
+- API: `api/procurement/supplier-samples`, `vendor-evaluations`, `bid-comparison`.
+- Code: `VendorSelectionService`, `VendorSelectionController`, `Schemas/20261219_Vendor_Selection.sql`.
+- Tests: `ERP.Tests/Procurement/VendorSelectionTests.cs`.
+
+## Phase 3 — PO controls
+
+- **PO header**: PO type (Registered / Unregistered), material category (Chemical / Packaging), vendor
+  tax status, linked PR, schedule type and period, ship-to, tax applicable, advance %, approval status.
+  **Lines**: specification / grade, origin, brand, packing, batch weight, required date, QC required.
+- **Approval hierarchy** (submit from the PO): 1 Requesting department, 2 Procurement manager, 3 HOD,
+  4 Finance manager, 5 Authorized signatory / CEO, 6 Tax / compliance (registered POs only; *Not
+  Required* otherwise). Levels are decided in order. Return and reject need a reason. Return sends the
+  PO back to draft, and resubmitting starts a new round (history kept). Approval at the last level issues
+  the PO, and the vendor gate still applies. A PO waiting in the hierarchy can't be edited.
+- **Submission rules**: lines present, PO type and material category set, no chemical + packaging mix,
+  and when the schedule type isn't one-time, schedule lines must equal the ordered quantity per item.
+- **Delivery schedule**: per item, capped at the ordered quantity. Status is derived (Planned / Confirmed
+  / Partially Delivered / Delivered / Delayed); *Cancelled* is set by the user.
+- **Conversion**: an approved PR (vendor chosen) or a quotation selected in the bid comparison →
+  draft PO. All selected quotations of the same vendor on the same RFQ go on one PO. Every attempt is
+  logged; blocked attempts record the reason. A PR becomes `ConvertedToPO`.
+- **Send to vendor**: only for issued POs. Draft → *Mark as sent* → acknowledgement (Acknowledged /
+  with changes → Acknowledged; Rejected / No response → Follow-up Required).
+- **Print**: `GET api/core/prints/purchase-orders/{id}` uses the chemical or packaging layout (client
+  terms, approval trail, signature blocks; chemical adds Technical / QA approval).
+- API: `POST api/procurement/purchase-orders/{id}/submit-approval`, `po-approvals` (`/{id}/decide`),
+  `po-delivery-schedules`, `po-conversions`, `po-dispatches` (`/{id}/send`, `/{id}/acknowledge`).
+- Code: `PoControlService`, `PoControlsController`, `Schemas/20261220_PO_Controls.sql`.
+- Tests: `ERP.Tests/Procurement/PoControlTests.cs`; frontend `src/__tests__/poControls.test.ts`.
+
+## Assumptions to confirm with the client
+
+| Item | What we did | Why |
+|---|---|---|
+| Scorecard bands | 85+ Preferred, 70+ Approved, 55+ Conditional, below that Not Approved | Sheet gives weights and gates, no bands |
+| Evaluated cost | unit price × RFQ quantity (else 1) + freight; no tax or duty | Quotation form has no tax / duty fields |
+| Approval separation | Creator can't decide levels 2–6; one person per level 2–6 | Sheet lists roles only |
+| Chemical QC parameters | 7 suggested defaults | Client sheet was blank |
+| Chemical / packaging mix check | Uses item category name and the item's sample material type | Items carry no chemical / packaging flag |
+| PO dispatch | Records the send; does not email | No email integration requested yet |
+
+## Still open
+
+- Finance phase: 3-way match register with HOLD, payment voucher linked to the match.
+- Planning phase: sales forecast, demand forecast, 3-month production plan.
+- Warehouse transfer form fields after QC release.
+- Turning the three settings on for the client's company.

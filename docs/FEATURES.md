@@ -94,6 +94,13 @@ DI-registered via `AddErpInventoryModule`. Controllers under `/api/inventory/...
 
 DI-registered via `AddErpProcurementModule`. Real PO/PR/GRN/PI/RFQ/return/debit note/landed cost/vendor contract services (not stub-heavy).
 
+Client audit controls (2026-12-18/19, see [CLIENT_AUDIT_PROCUREMENT.md](modules/CLIENT_AUDIT_PROCUREMENT.md)):
+
+- **Receiving & incoming QC**: gate pass → arrival → quarantine → inspection (QC parameter library) → QA release → draft GRN. Setting `procurement.incomingQcGate`.
+- **Vendor selection**: quotation & sample with sample QC, weighted vendor scorecard with mandatory gates (maker-checker), approved-sample bid comparison and selection. Setting `procurement.vendorApprovalGate`.
+- **PO controls**: PO type / material category / schedule fields, 6-level approval hierarchy, delivery schedule, PR / quotation → PO conversion log, send-to-vendor acknowledgement, chemical / packaging print layouts. Setting `procurement.poControls`.
+- All three settings default off. Not yet built: 3-way match register with HOLD, linked payment voucher, sales / demand forecast, production plan.
+
 ## Manufacturing — Wired
 
 DI-registered via `AddErpManufacturingModule`. Production orders (SO FKs, warehouse, BOM explode, routing operations, QC gate), work centers (capacity warn), BOM, routing activate, scrap reasons + scrap→stock, release from SO, quality checks. UI: dashboard, BOM/routing/work-center lists, order detail, release-from-sales.
