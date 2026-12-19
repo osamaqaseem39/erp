@@ -68,7 +68,8 @@ public class AttendanceDayDto
     public string? EmployeeCode { get; set; }
     public DateTime Date { get; set; }
     public string? ShiftName { get; set; }
-    /// <summary>Present, Late, HalfDay, Absent, WeeklyOff, WorkedOnOff, OnLeave, NoShift.</summary>
+    public string? HolidayName { get; set; }
+    /// <summary>Present, Late, HalfDay, Absent, WeeklyOff, WorkedOnOff, Holiday, WorkedOnHoliday, OnLeave, NoShift.</summary>
     public string Status { get; set; } = "Absent";
     /// <summary>Local times "HH:mm".</summary>
     public string? FirstIn { get; set; }
@@ -92,6 +93,7 @@ public class ShiftAttendanceSummaryDto
     public int AbsentDays { get; set; }
     public int LeaveDays { get; set; }
     public int OffDays { get; set; }
+    public int HolidayDays { get; set; }
     public int WorkedMinutes { get; set; }
     public int LateMinutes { get; set; }
     public int EarlyLeaveMinutes { get; set; }
