@@ -84,6 +84,28 @@ public class ReceivingQcController : ERP.Api.Abstractions.ControllerBase
     public async Task<ActionResult<QuarantineReceiptDto>> Release(Guid id, [FromBody] ReleaseQuarantineDto dto) =>
         Ok(await _service.ReleaseAsync(id, dto, Tenant, UserId));
 
+    // ---------- warehouse transfers (QA release & putaway, form 28) ----------
+
+    [HttpGet("warehouse-transfers")]
+    public async Task<ActionResult<IReadOnlyList<WarehousePutawayDto>>> GetPutaways([FromQuery] string? status) =>
+        Ok(await _service.GetPutawaysAsync(Tenant, status));
+
+    [HttpGet("warehouse-transfers/{id:guid}")]
+    public async Task<ActionResult<WarehousePutawayDto>> GetPutaway(Guid id) => Ok(await _service.GetPutawayAsync(id, Tenant));
+
+    /// <summary>Open a transfer for a released lot that has none (QA release opens one automatically).</summary>
+    [HttpPost("warehouse-transfers")]
+    public async Task<ActionResult<WarehousePutawayDto>> CreatePutaway([FromBody] CreateWarehousePutawayDto dto)
+    {
+        var created = await _service.CreatePutawayAsync(dto, Tenant, UserId);
+        return CreatedAtAction(nameof(GetPutaway), new { id = created.Id }, created);
+    }
+
+    /// <summary>Warehouse confirms receipt into the bin (not the person who issued it from quarantine).</summary>
+    [HttpPost("warehouse-transfers/{id:guid}/confirm")]
+    public async Task<ActionResult<WarehousePutawayDto>> ConfirmPutaway(Guid id, [FromBody] ConfirmPutawayDto dto) =>
+        Ok(await _service.ConfirmPutawayAsync(id, dto, Tenant, UserId));
+
     // ---------- QC parameters ----------
 
     [HttpGet("qc-parameters")]

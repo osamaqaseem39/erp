@@ -225,6 +225,7 @@ public class ERPDbContext : DbContext
     public DbSet<InwardGatePass> InwardGatePasses { get; set; }
     public DbSet<InwardGatePassLine> InwardGatePassLines { get; set; }
     public DbSet<QuarantineReceipt> QuarantineReceipts { get; set; }
+    public DbSet<WarehousePutaway> WarehousePutaways { get; set; }
     public DbSet<QcParameter> QcParameters { get; set; }
     public DbSet<IncomingInspection> IncomingInspections { get; set; }
     public DbSet<IncomingInspectionLine> IncomingInspectionLines { get; set; }
@@ -1793,6 +1794,14 @@ public class ERPDbContext : DbContext
             entity.ToTable("QuarantineReceipts");
             foreach (var p in new[] { "ReceivedQty", "ApprovedQty", "RejectedQty" })
                 entity.Property(p).HasPrecision(18, 4);
+        });
+        modelBuilder.Entity<WarehousePutaway>(entity =>
+        {
+            entity.ToTable("WarehousePutaways");
+            entity.Property(e => e.ApprovedQty).HasPrecision(18, 4);
+            entity.Property(e => e.RejectedQty).HasPrecision(18, 4);
+            entity.HasIndex(e => e.QuarantineReceiptId);
+            entity.HasIndex(e => e.GoodsReceiptNoteId);
         });
         modelBuilder.Entity<QcParameter>().ToTable("QcParameters");
         modelBuilder.Entity<IncomingInspection>(entity =>

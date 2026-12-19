@@ -41,6 +41,11 @@ public interface IReceivingQcService
     Task<IncomingInspectionDto> UpdateInspectionAsync(Guid id, UpdateIncomingInspectionDto dto, Guid tenantId, Guid userId);
     Task<IncomingInspectionDto> DecideInspectionAsync(Guid id, InspectionDecisionDto dto, Guid tenantId, Guid userId);
 
+    Task<IReadOnlyList<WarehousePutawayDto>> GetPutawaysAsync(Guid tenantId, string? status);
+    Task<WarehousePutawayDto> GetPutawayAsync(Guid id, Guid tenantId);
+    Task<WarehousePutawayDto> CreatePutawayAsync(CreateWarehousePutawayDto dto, Guid tenantId, Guid userId);
+    Task<WarehousePutawayDto> ConfirmPutawayAsync(Guid id, ConfirmPutawayDto dto, Guid tenantId, Guid userId);
+
     /// <summary>Throws when the QC gate is on and the GRN was not raised by QA release.</summary>
     Task EnsureGrnMayPostAsync(GoodsReceiptNote grn);
 }
@@ -279,18 +284,157 @@ public sealed class ReceivingQcService : IReceivingQcService
         receipt.GoodsReceiptNoteId = grn.Id;
         receipt.UpdatedAt = now;
         receipt.UpdatedBy = userId.ToString();
+        _db.WarehousePutaways.Add(await NewPutawayAsync(receipt, dto.IssuedBy, null, tenantId, userId));
         await _db.SaveChangesAsync();
         return await GetQuarantineReceiptAsync(id, tenantId);
     }
 
     public async Task EnsureGrnMayPostAsync(GoodsReceiptNote grn)
     {
-        if (grn.QuarantineReceiptId != null) return;
         var raw = await _settings.GetValueAsync(SettingsCatalog.IncomingQcGateKey);
         if (!bool.TryParse(raw, out var on) || !on) return;
+        if (grn.QuarantineReceiptId is Guid receiptId)
+        {
+            // Client flow: QA release -> warehouse transfer (putaway confirmed) -> GRN.
+            var putaway = await _db.WarehousePutaways.AsNoTracking()
+                .Where(p => p.QuarantineReceiptId == receiptId).OrderByDescending(p => p.CreatedAt).FirstOrDefaultAsync();
+            if (putaway == null || putaway.PutawayStatus != "Put Away")
+                throw new ConflictException(
+                    $"The warehouse hasn't confirmed the putaway{(putaway == null ? "" : $" ({putaway.TransferNumber})")} for this lot yet; " +
+                    "the GRN posts after the material is received into the warehouse.");
+            return;
+        }
         throw new ConflictException(
             "Incoming QC is required for this company: material must pass gate pass, quarantine and QA/QC inspection, " +
             "and the GRN is raised from the QA release. This GRN was not.");
+    }
+
+    // ================= QA release & warehouse putaway (form 28) =================
+
+    private async Task<WarehousePutaway> NewPutawayAsync(QuarantineReceipt receipt, string? issuedBy, string? notes, Guid tenantId, Guid userId) => new()
+    {
+        TenantId = tenantId,
+        TransferNumber = await DocumentNumberService.NextForTenantAsync(_db, tenantId, "procurement.warehouseTransfer", DateTime.UtcNow),
+        QuarantineReceiptId = receipt.Id,
+        PurchaseOrderId = receipt.PurchaseOrderId,
+        ItemId = receipt.ItemId,
+        MaterialCategory = receipt.MaterialCategory,
+        InspectionId = receipt.InspectionId,
+        ApprovedQty = receipt.ApprovedQty,
+        RejectedQty = receipt.RejectedQty,
+        DestinationWarehouseId = receipt.DestinationWarehouseId ?? Guid.Empty,
+        DestinationLocationId = receipt.DestinationLocationId,
+        IssuedBy = string.IsNullOrWhiteSpace(issuedBy) ? await UserNameAsync(userId) : issuedBy.Trim(),
+        IssuedByUserId = userId,
+        GoodsReceiptNoteId = receipt.GoodsReceiptNoteId,
+        Remarks = notes?.Trim(),
+        CreatedBy = userId.ToString(),
+    };
+
+    private async Task<string?> UserNameAsync(Guid userId)
+    {
+        var u = await _db.Users.AsNoTracking().Where(x => x.Id == userId)
+            .Select(x => new { x.FullName, x.FirstName, x.LastName, x.Email }).FirstOrDefaultAsync();
+        if (u == null) return null;
+        if (!string.IsNullOrWhiteSpace(u.FullName)) return u.FullName;
+        var name = $"{u.FirstName} {u.LastName}".Trim();
+        return name.Length > 0 ? name : u.Email;
+    }
+
+    public async Task<IReadOnlyList<WarehousePutawayDto>> GetPutawaysAsync(Guid tenantId, string? status)
+    {
+        var q = _db.WarehousePutaways.AsNoTracking().Where(p => p.TenantId == tenantId);
+        if (!string.IsNullOrWhiteSpace(status)) q = q.Where(p => p.PutawayStatus == status);
+        return await ToDtosAsync(await q.OrderByDescending(p => p.CreatedAt).ToListAsync(), tenantId);
+    }
+
+    public async Task<WarehousePutawayDto> GetPutawayAsync(Guid id, Guid tenantId)
+    {
+        var p = await _db.WarehousePutaways.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId)
+            ?? throw new NotFoundException("Warehouse transfer not found.");
+        return (await ToDtosAsync([p], tenantId))[0];
+    }
+
+    public async Task<WarehousePutawayDto> CreatePutawayAsync(CreateWarehousePutawayDto dto, Guid tenantId, Guid userId)
+    {
+        var receipt = await _db.QuarantineReceipts.AsNoTracking().FirstOrDefaultAsync(q => q.Id == dto.QuarantineReceiptId && q.TenantId == tenantId)
+            ?? throw ValidationException.ForField("quarantineReceiptId", "Choose the released quarantine lot.");
+        if (receipt.Status != "Released" || receipt.DestinationWarehouseId == null)
+            throw new ConflictException($"{receipt.QuarantineNumber} is {receipt.Status}; only a lot QA has released to a warehouse can be transferred.");
+        if (await _db.WarehousePutaways.AnyAsync(p => p.QuarantineReceiptId == receipt.Id))
+            throw new ConflictException($"{receipt.QuarantineNumber} already has a warehouse transfer.");
+        var putaway = await NewPutawayAsync(receipt, dto.IssuedBy, dto.Notes, tenantId, userId);
+        _db.WarehousePutaways.Add(putaway);
+        await _db.SaveChangesAsync();
+        return await GetPutawayAsync(putaway.Id, tenantId);
+    }
+
+    public async Task<WarehousePutawayDto> ConfirmPutawayAsync(Guid id, ConfirmPutawayDto dto, Guid tenantId, Guid userId)
+    {
+        var p = await _db.WarehousePutaways.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId)
+            ?? throw new NotFoundException("Warehouse transfer not found.");
+        if (p.PutawayStatus != "Pending")
+            throw new ConflictException($"{p.TransferNumber} is already {p.PutawayStatus}.");
+        if (p.IssuedByUserId == userId)
+            throw new ForbiddenException("You issued this material from quarantine, so someone in the warehouse must receive it.");
+        if (dto.WarehouseLocationId is Guid loc)
+        {
+            if (!await _db.WarehouseLocations.AnyAsync(l => l.Id == loc && l.WarehouseId == p.DestinationWarehouseId))
+                throw ValidationException.ForField("warehouseLocationId", "Choose a bin in the destination warehouse.");
+            p.DestinationLocationId = loc;
+        }
+        p.ReceivedBy = string.IsNullOrWhiteSpace(dto.ReceivedBy) ? await UserNameAsync(userId) : dto.ReceivedBy.Trim();
+        p.ReceivedByUserId = userId;
+        p.TransferDate = dto.TransferDate ?? DateTime.UtcNow;
+        p.PutawayStatus = "Put Away";
+        if (!string.IsNullOrWhiteSpace(dto.Notes)) p.Remarks = string.IsNullOrWhiteSpace(p.Remarks) ? dto.Notes.Trim() : $"{p.Remarks}\n{dto.Notes.Trim()}";
+        p.UpdatedBy = userId.ToString();
+        p.UpdatedAt = DateTime.UtcNow;
+
+        var receipt = await _db.QuarantineReceipts.FirstOrDefaultAsync(q => q.Id == p.QuarantineReceiptId);
+        if (receipt != null && p.DestinationLocationId != null) receipt.DestinationLocationId = p.DestinationLocationId;
+        await _db.SaveChangesAsync();
+        return await GetPutawayAsync(id, tenantId);
+    }
+
+    private async Task<List<WarehousePutawayDto>> ToDtosAsync(List<WarehousePutaway> rows, Guid tenantId)
+    {
+        var names = await LookupsAsync(tenantId, rows.Select(r => r.PurchaseOrderId), [], rows.Select(r => r.ItemId));
+        var receiptIds = rows.Select(r => r.QuarantineReceiptId).Distinct().ToList();
+        var receipts = await _db.QuarantineReceipts.AsNoTracking().Where(q => receiptIds.Contains(q.Id))
+            .ToDictionaryAsync(q => q.Id, q => new { q.QuarantineNumber, q.BatchLotNumber, q.Uom });
+        var inspIds = rows.Select(r => r.InspectionId).OfType<Guid>().Distinct().ToList();
+        var insps = await _db.IncomingInspections.AsNoTracking().Where(i => inspIds.Contains(i.Id))
+            .ToDictionaryAsync(i => i.Id, i => $"{i.InspectionNumber} ({i.Decision})");
+        var whIds = rows.Select(r => r.DestinationWarehouseId).Distinct().ToList();
+        var whs = await _db.Warehouses.AsNoTracking().Where(w => whIds.Contains(w.Id))
+            .ToDictionaryAsync(w => w.Id, w => w.WarehouseName != "" ? w.WarehouseName : w.Name);
+        var locIds = rows.Select(r => r.DestinationLocationId).OfType<Guid>().Distinct().ToList();
+        var locs = await _db.WarehouseLocations.AsNoTracking().Where(l => locIds.Contains(l.Id))
+            .ToDictionaryAsync(l => l.Id, l => l.Code != "" ? l.Code : l.Name);
+        var grnIds = rows.Select(r => r.GoodsReceiptNoteId).OfType<Guid>().Distinct().ToList();
+        var grns = await _db.GoodsReceiptNotes.AsNoTracking().Where(g => grnIds.Contains(g.Id))
+            .ToDictionaryAsync(g => g.Id, g => new { g.GRNNumber, g.Status });
+        return rows.Select(r =>
+        {
+            var rc = receipts.GetValueOrDefault(r.QuarantineReceiptId);
+            var grn = r.GoodsReceiptNoteId is Guid g ? grns.GetValueOrDefault(g) : null;
+            var item = names.Items.GetValueOrDefault(r.ItemId);
+            return new WarehousePutawayDto
+            {
+                Id = r.Id, TransferNumber = r.TransferNumber, QuarantineReceiptId = r.QuarantineReceiptId, QuarantineNumber = rc?.QuarantineNumber,
+                PurchaseOrderId = r.PurchaseOrderId, PurchaseOrderNumber = r.PurchaseOrderId is Guid po ? names.Pos.GetValueOrDefault(po) : null,
+                ItemId = r.ItemId, ItemCode = item.Code, MaterialDescription = item.Name, MaterialCategory = r.MaterialCategory,
+                InspectionId = r.InspectionId, QcDecisionRef = r.InspectionId is Guid i ? insps.GetValueOrDefault(i) : null,
+                BatchLotNumber = rc?.BatchLotNumber, ApprovedQty = r.ApprovedQty, RejectedQty = r.RejectedQty, Uom = rc?.Uom,
+                DestinationWarehouseId = r.DestinationWarehouseId, DestinationWarehouseName = whs.GetValueOrDefault(r.DestinationWarehouseId),
+                DestinationLocationId = r.DestinationLocationId, BinLocation = r.DestinationLocationId is Guid l ? locs.GetValueOrDefault(l) : null,
+                TransferDate = r.TransferDate, IssuedBy = r.IssuedBy, ReceivedBy = r.ReceivedBy, PutawayStatus = r.PutawayStatus,
+                GoodsReceiptNoteId = r.GoodsReceiptNoteId, GrnNumber = grn?.GRNNumber, GrnStatus = grn?.Status,
+                StockLedgerRef = grn != null && grn.Status == "Posted" ? $"GRN {grn.GRNNumber}" : null,
+                Notes = r.Remarks, CreatedAt = r.CreatedAt,
+            };
+        }).ToList();
     }
 
     // ================= QC parameters =================

@@ -49,9 +49,9 @@ Status values: `TODO` · `IN_PROGRESS` · `DONE` · `BLOCKED` · `N/A`
 | Client audit P2: vendor selection | DONE 2026-12-19 | `49367dc` / `50ecf98` | `VendorSelectionTests` (5); backend 743/743; frontend 56/56 | Score bands and evaluated cost are assumptions |
 | Client audit P3: PO controls | DONE 2026-12-19 | `61d18ad` (live as merge `7d4ce40`) / `eb5fc94` (live as `33003ed`) | `PoControlTests` (7); backend 762/762; frontend 59/59 | Approval separation and no-email dispatch to confirm |
 | Client audit P4: payables (invoice register, 3-way match, payment voucher) | DONE 2026-12-19 | *(this commit)* | `PayablesTests` (7); backend 769/769 | Voucher pays net; WHT posted (see next row) |
-| Client audit P4b: withholding tax posting (Dr AP / Cr WHT payable) | DONE 2026-12-19 | *(this commit)* | `PayablesTests`, `DocumentPostingTests`; backend 789/789 | — |
-| Client audit P5: planning (sales / demand forecast, production plan, material requirement → PR) | DONE 2026-12-19 | *(this commit)* | `PlanningTests` (9); backend 798/798; frontend 72/72 | — |
-| Client audit P5: planning (forecasts, production plan) | TODO | | | Waiting for go-ahead |
+| Client audit P4b: withholding tax posting (Dr AP / Cr WHT payable) | DONE 2026-12-19 | b72249e | `PayablesTests`, `DocumentPostingTests`; backend 789/789 | — |
+| Client audit P5: planning (sales / demand forecast, production plan, material requirement → PR) | DONE 2026-12-19 | 590883d | `PlanningTests` (9); backend 798/798; frontend 72/72 | — |
+| Client audit P1b: warehouse transfer (QA release & putaway, form 28) | DONE 2026-12-19 | *(this commit)* | `ReceivingQcTests`; backend 836/836; frontend 76/76 | — |
 
 Not verified end to end while logged in on live (no credentials used).
 

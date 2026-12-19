@@ -140,3 +140,31 @@ public class IncomingInspectionLine : BaseEntity
 
     public IncomingInspection Inspection { get; set; } = null!;
 }
+
+/// <summary>
+/// QA release & warehouse putaway (client form 28): moves the QC-approved quantity of a released quarantine
+/// lot from quarantine to its warehouse bin. Opened by the QA release; confirmed by the warehouse.
+/// </summary>
+public class WarehousePutaway : BaseEntity
+{
+    public string TransferNumber { get; set; } = string.Empty;
+    public Guid QuarantineReceiptId { get; set; }
+    public Guid? PurchaseOrderId { get; set; }
+    public Guid ItemId { get; set; }
+    public string MaterialCategory { get; set; } = "Other";
+    /// <summary>QA/QC decision ref: the incoming inspection.</summary>
+    public Guid? InspectionId { get; set; }
+    public decimal ApprovedQty { get; set; }
+    public decimal RejectedQty { get; set; }
+    public Guid DestinationWarehouseId { get; set; }
+    public Guid? DestinationLocationId { get; set; }
+    public DateTime? TransferDate { get; set; }
+    public string? IssuedBy { get; set; }
+    public Guid? IssuedByUserId { get; set; }
+    public string? ReceivedBy { get; set; }
+    public Guid? ReceivedByUserId { get; set; }
+    /// <summary>Pending | Put Away</summary>
+    public string PutawayStatus { get; set; } = "Pending";
+    public Guid? GoodsReceiptNoteId { get; set; }
+    public string? Remarks { get; set; }
+}

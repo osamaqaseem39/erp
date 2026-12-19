@@ -55,7 +55,7 @@ All four new settings are in Settings → Procurement and default to `false`. Th
 | 25 | Chemical QC Parameters | Receiving & QC → QC parameters | Phase 1 (client sheet was blank; 7 suggested rows) |
 | 26 | QA QC Chemical | Receiving & QC → Incoming inspections | Phase 1 |
 | 27 | QA QC Packaging | Receiving & QC → Incoming inspections | Phase 1 |
-| 28 | Warehouse Transfer | Existing stock transfer / GRN putaway | Partly covered (client form fields not mirrored) |
+| 28 | Warehouse Transfer | Receiving & QC → Warehouse transfers (opened by QA release) | Phase 1b |
 | 29 | Goods Receipt Note (GRN) | Purchasing → Goods receipts (raised by QA release) | Existing + Phase 1 link |
 | 30 | Supplier Invoice | Purchasing → Purchase invoices (register fields + status) | Existing + Phase 4 |
 | 31 | 3-Way Matching | Payables → 3-way matches | Phase 4 |
@@ -69,13 +69,23 @@ acknowledgements, approval roles) are copied from the workbook's data validation
 Flow: **gate pass** (needs an issued PO; lines default to the PO's open lines) → **arrival** (short /
 excess computed) → **quarantine** (one receipt per line) → **incoming inspection** (pre-filled from the
 QC parameter library) → **decision** → **QA release** → draft **GRN** with `QuarantineReceiptId` and
-the PO unit price.
+the PO unit price → **warehouse transfer** (form 28) → GRN posts.
 
 - Approve needs every line tested (Pass / Fail), no failed *Critical* parameter, and documents
   verified (COA / SDS / TDS) for chemicals.
-- With `procurement.incomingQcGate` on, a GRN can only be approved if it came from a QA release.
-- API: `api/procurement/gate-passes`, `quarantine`, `qc-parameters`, `incoming-inspections`.
-- Code: `ReceivingQcService`, `ReceivingQcController`, `Schemas/20261218_Receiving_QC.sql`.
+- With `procurement.incomingQcGate` on, a GRN can only be approved if it came from a QA release
+  **and** the warehouse has confirmed that lot's putaway.
+- **Warehouse transfer (QA release & warehouse putaway, form 28)**: QA release opens one (number WT…,
+  *Pending*) with the form's fields — quarantine receipt, PO, item, category, QA/QC decision ref (the
+  inspection), approved / rejected qty, destination warehouse and bin, issued by quarantine (from the
+  release, default the releasing user). The warehouse **confirms putaway** (received by, bin actually
+  used — must be in the destination warehouse, transfer date) → *Put Away*; the confirming user can't
+  be the issuer. Stock ledger ref = the GRN once it is posted (GRN posting is what puts the quantity on
+  the stock ledger). Lots released before this existed can get a transfer via create (one per lot).
+- API: `api/procurement/gate-passes`, `quarantine`, `qc-parameters`, `incoming-inspections`,
+  `warehouse-transfers` (`/{id}/confirm`).
+- Code: `ReceivingQcService`, `ReceivingQcController`, `Schemas/20261218_Receiving_QC.sql`,
+  `Schemas/20261224_Warehouse_Putaway.sql`.
 - Tests: `ERP.Tests/Procurement/ReceivingQcTests.cs`.
 
 ## Phase 2 — Vendor selection
@@ -194,6 +204,7 @@ Returned documents can be edited or deleted, and a used source can't be deleted.
 | PO dispatch | Records the send; does not email | No email integration requested yet |
 | Match amounts | PO / GRN / invoice amounts compared at PO price, before tax and freight; freight isn't on the PO | Client form doesn't say how freight is matched |
 | Voucher separation | Preparer, checker and authorizer must be three different people | Client form has three signature roles |
+| Putaway before GRN | With the QC gate on, the GRN posts only after the warehouse confirms the putaway; stock enters the ledger at GRN posting | Flowchart orders QA release → warehouse transfer → GRN |
 | Planning approval | One approval step per planning document, by someone other than the preparer | Forms have a status column but no approval levels |
 | Target closing stock | Item reorder level, or months of next month's demand ("cover months") | Form has the column but no rule |
 | Demand from sales history | Average posted invoice quantity over the previous 3 months (changeable) × growth, compounded per month | Form lists "Forecast Method" without defining it |
@@ -201,5 +212,4 @@ Returned documents can be edited or deleted, and a used source can't be deleted.
 
 ## Still open
 
-- Warehouse transfer form fields after QC release.
 - Turning the four settings on for the client's company.

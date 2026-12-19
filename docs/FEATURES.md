@@ -96,7 +96,7 @@ DI-registered via `AddErpProcurementModule`. Real PO/PR/GRN/PI/RFQ/return/debit 
 
 Client audit controls (2026-12-18/19, see [CLIENT_AUDIT_PROCUREMENT.md](modules/CLIENT_AUDIT_PROCUREMENT.md)):
 
-- **Receiving & incoming QC**: gate pass → arrival → quarantine → inspection (QC parameter library) → QA release → draft GRN. Setting `procurement.incomingQcGate`.
+- **Receiving & incoming QC**: gate pass → arrival → quarantine → inspection (QC parameter library) → QA release → warehouse transfer (putaway confirmed by the warehouse) → GRN. Setting `procurement.incomingQcGate`.
 - **Vendor selection**: quotation & sample with sample QC, weighted vendor scorecard with mandatory gates (maker-checker), approved-sample bid comparison and selection. Setting `procurement.vendorApprovalGate`.
 - **PO controls**: PO type / material category / schedule fields, 6-level approval hierarchy, delivery schedule, PR / quotation → PO conversion log, send-to-vendor acknowledgement, chemical / packaging print layouts. Setting `procurement.poControls`.
 - **Payables**: supplier invoice register fields (freight, withholding, GRN link) and status, 3-way match with HOLD and finance approval, payment voucher (prepared / checked / authorized) paying through the payments engine; withholding tax posts Dr AP / Cr Withholding tax payable and closes the bill. Setting `procurement.matchBeforePayment`.

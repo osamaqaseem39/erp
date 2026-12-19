@@ -59,6 +59,7 @@ See also [DATABASE.md](../DATABASE.md).
 | 2026-10-20 | Finance gap set (glue + depth) | Finance | SI/PI FKs, PaymentApplication XOR, TaxTransaction EF, BudgetLine, TaxGroup, assets, recon lines, memos, advances, WHT, recurring, FX, IC settlement | **Implemented** (apply `20261020_Finance_Gap_Full.sql`) |
 | 2026-12-18 | `dbo.InwardGatePasses` + `dbo.InwardGatePassLines` | Procurement | Client audit: gate pass and supply arrival against an issued PO (declared / delivered / short / excess qty) | **Implemented** (apply `20261218_Receiving_QC.sql`) |
 | 2026-12-18 | `dbo.QuarantineReceipts` | Procurement | One quarantined lot per arrival line until QA release | **Implemented** (same) |
+| 2026-12-19 | `dbo.WarehousePutaways` | Procurement | QA release & warehouse putaway (form 28): quarantine → warehouse bin, issued / received by, putaway status | **Implemented** (apply `20261224_Warehouse_Putaway.sql`) |
 | 2026-12-18 | `dbo.QcParameters` | Procurement | Incoming QC parameter library (chemical / packaging, criticality); auto-seeded on first use | **Implemented** (same) |
 | 2026-12-18 | `dbo.IncomingInspections` + `dbo.IncomingInspectionLines` | Procurement | QA/QC inspection of a quarantined lot; line outcome Pass / Fail | **Implemented** (same) |
 | 2026-12-18 | `dbo.GoodsReceiptNotes.QuarantineReceiptId` | Procurement | GRN raised by QA release; checked by `procurement.incomingQcGate` | **Implemented** (same) |
@@ -165,6 +166,7 @@ Shapes follow the BaseEntity standard (Id, TenantId, CreatedAt/UpdatedAt, Create
 |-------|-------------|-----------|
 | `InwardGatePasses` / lines | PurchaseOrderId, vehicle, driver; line PoQty, DeliveredQty, ShortQty, ExcessQty | GateIn → Arrived → Quarantined / Refused |
 | `QuarantineReceipts` | gate pass line, item, qty, location | Quarantined → UnderInspection → Approved / Rejected; Approved → Released |
+| `WarehousePutaways` | quarantine receipt, warehouse, bin, GRN | Pending → Put Away |
 | `QcParameters` | MaterialCategory, Parameter, Criticality | master data |
 | `IncomingInspections` / lines | QuarantineReceiptId, Decision; line Outcome | Pending → Approved / Conditional (hold) / Rejected |
 | `SupplierSamples` / tests | VendorId, ItemId, RfqId, quote fields, Status, SelectionDecision | Received → SentToQc → Approved / Conditional / Rejected |

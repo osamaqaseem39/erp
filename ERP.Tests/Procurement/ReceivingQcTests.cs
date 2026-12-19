@@ -187,4 +187,52 @@ public class ReceivingQcTests
         Assert.Equal(18, all.Count(p => p.MaterialType == "Packaging"));
         Assert.Contains(all, p => p.MaterialType == "Chemical");
     }
+
+    [Fact]
+    public async Task Release_OpensWarehouseTransfer_WarehouseConfirms_ThenGrnMayPost()
+    {
+        var w = await SetupAsync();
+        var bin = new WarehouseLocation { TenantId = Tenant, WarehouseId = w.WarehouseId, Code = "R1-B2", Name = "Rack 1 bin 2" };
+        var otherBin = new WarehouseLocation { TenantId = Tenant, WarehouseId = Guid.NewGuid(), Code = "X", Name = "Elsewhere" };
+        w.Db.AddRange(bin, otherBin);
+        await w.Db.SaveChangesAsync();
+        var lot = await QuarantinedLotAsync(w);
+        var insp = await w.Svc.CreateInspectionAsync(new CreateIncomingInspectionDto { QuarantineReceiptId = lot.Id }, Tenant, User);
+        await PassAllAsync(w, insp);
+        await w.Svc.DecideInspectionAsync(insp.Id, new InspectionDecisionDto { Decision = "Approved", ReleasedQty = 85 }, Tenant, User);
+        await w.Svc.ReleaseAsync(lot.Id, new ReleaseQuarantineDto { WarehouseId = w.WarehouseId, IssuedBy = "Storekeeper Q" }, Tenant, User);
+
+        var t = (await w.Svc.GetPutawaysAsync(Tenant, "Pending")).Single();
+        Assert.StartsWith("WT", t.TransferNumber);
+        Assert.Equal((lot.QuarantineNumber, "PO-1", "RM-001", "SLES 70%", "Chemical"), (t.QuarantineNumber, t.PurchaseOrderNumber, t.ItemCode, t.MaterialDescription, t.MaterialCategory));
+        Assert.Equal((85m, 5m), (t.ApprovedQty, t.RejectedQty));
+        Assert.Contains(insp.InspectionNumber, t.QcDecisionRef);
+        Assert.Equal(("Main", "Storekeeper Q", "B-77"), (t.DestinationWarehouseName, t.IssuedBy, t.BatchLotNumber));
+        Assert.NotNull(t.GrnNumber);
+        Assert.Null(t.StockLedgerRef);
+
+        // Gate on: the GRN waits for the warehouse to confirm the putaway.
+        await w.Settings.SetValueAsync(SettingsCatalog.IncomingQcGateKey, "true");
+        var grn = await w.Db.GoodsReceiptNotes.SingleAsync();
+        await Assert.ThrowsAsync<ConflictException>(() => w.Svc.EnsureGrnMayPostAsync(grn));
+
+        var keeper = Guid.NewGuid();
+        await Assert.ThrowsAsync<ForbiddenException>(() => w.Svc.ConfirmPutawayAsync(t.Id, new ConfirmPutawayDto(), Tenant, User)); // issuer
+        await Assert.ThrowsAsync<ValidationException>(() => w.Svc.ConfirmPutawayAsync(t.Id, new ConfirmPutawayDto { WarehouseLocationId = otherBin.Id }, Tenant, keeper));
+        var done = await w.Svc.ConfirmPutawayAsync(t.Id, new ConfirmPutawayDto { ReceivedBy = "WH Ahmed", WarehouseLocationId = bin.Id }, Tenant, keeper);
+        Assert.Equal(("Put Away", "WH Ahmed", "R1-B2"), (done.PutawayStatus, done.ReceivedBy, done.BinLocation));
+        Assert.NotNull(done.TransferDate);
+        Assert.Equal(bin.Id, (await w.Db.QuarantineReceipts.SingleAsync()).DestinationLocationId);
+        await Assert.ThrowsAsync<ConflictException>(() => w.Svc.ConfirmPutawayAsync(t.Id, new ConfirmPutawayDto(), Tenant, keeper));
+
+        await w.Svc.EnsureGrnMayPostAsync(grn); // now allowed
+        grn.Status = "Posted";
+        await w.Db.SaveChangesAsync();
+        Assert.Equal($"GRN {grn.GRNNumber}", (await w.Svc.GetPutawayAsync(t.Id, Tenant)).StockLedgerRef);
+
+        // One transfer per lot; only released lots.
+        await Assert.ThrowsAsync<ConflictException>(() => w.Svc.CreatePutawayAsync(new CreateWarehousePutawayDto { QuarantineReceiptId = lot.Id }, Tenant, User));
+        var lot2 = await QuarantinedLotAsync(w);
+        await Assert.ThrowsAsync<ConflictException>(() => w.Svc.CreatePutawayAsync(new CreateWarehousePutawayDto { QuarantineReceiptId = lot2.Id }, Tenant, User));
+    }
 }

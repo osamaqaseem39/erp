@@ -148,6 +148,8 @@ public class ReleaseQuarantineDto
 {
     public Guid WarehouseId { get; set; }
     public Guid? WarehouseLocationId { get; set; }
+    /// <summary>Quarantine storekeeper handing the material over (warehouse transfer "Issued by").</summary>
+    public string? IssuedBy { get; set; }
     public string? Remarks { get; set; }
 }
 
@@ -272,3 +274,59 @@ public class InspectionDecisionDto
     public decimal? ReleasedQty { get; set; }
     public string? Remarks { get; set; }
 }
+
+// ---------- QA release & warehouse putaway (form 28) ----------
+
+public class WarehousePutawayDto
+{
+    public Guid Id { get; set; }
+    public string TransferNumber { get; set; } = string.Empty;
+    public Guid QuarantineReceiptId { get; set; }
+    public string? QuarantineNumber { get; set; }
+    public Guid? PurchaseOrderId { get; set; }
+    public string? PurchaseOrderNumber { get; set; }
+    public Guid ItemId { get; set; }
+    public string? ItemCode { get; set; }
+    public string? MaterialDescription { get; set; }
+    public string MaterialCategory { get; set; } = "Other";
+    public Guid? InspectionId { get; set; }
+    public string? QcDecisionRef { get; set; }
+    public string? BatchLotNumber { get; set; }
+    public decimal ApprovedQty { get; set; }
+    public decimal RejectedQty { get; set; }
+    public string? Uom { get; set; }
+    public Guid DestinationWarehouseId { get; set; }
+    public string? DestinationWarehouseName { get; set; }
+    public Guid? DestinationLocationId { get; set; }
+    public string? BinLocation { get; set; }
+    public DateTime? TransferDate { get; set; }
+    public string? IssuedBy { get; set; }
+    public string? ReceivedBy { get; set; }
+    public string PutawayStatus { get; set; } = "Pending";
+    public Guid? GoodsReceiptNoteId { get; set; }
+    public string? GrnNumber { get; set; }
+    public string? GrnStatus { get; set; }
+    /// <summary>The posted GRN that put the quantity into the stock ledger; empty until it posts.</summary>
+    public string? StockLedgerRef { get; set; }
+    public string? Notes { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>Open a transfer for a released lot that has none (lots released before this form existed).</summary>
+public class CreateWarehousePutawayDto
+{
+    public Guid QuarantineReceiptId { get; set; }
+    public string? IssuedBy { get; set; }
+    public string? Notes { get; set; }
+}
+
+public class ConfirmPutawayDto
+{
+    /// <summary>Warehouse person receiving the material.</summary>
+    public string? ReceivedBy { get; set; }
+    /// <summary>Bin / rack actually used (defaults to the one chosen at release).</summary>
+    public Guid? WarehouseLocationId { get; set; }
+    public DateTime? TransferDate { get; set; }
+    public string? Notes { get; set; }
+}
+

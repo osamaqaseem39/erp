@@ -36,6 +36,7 @@ public static class SequenceCatalog
         new("procurement.gatePass", "Inward gate passes", "GP", 5, ResetPolicies.FiscalYear),
         new("procurement.quarantine", "Quarantine receipts", "QR", 5, ResetPolicies.FiscalYear),
         new("procurement.incomingInspection", "Incoming QC inspections", "QCI", 5, ResetPolicies.FiscalYear),
+        new("procurement.warehouseTransfer", "QA release & warehouse putaway", "WT", 5, ResetPolicies.FiscalYear),
         new("crm.customer", "Customers (created from leads)", "CU", 5, "Never"),
         // Given when a journal is posted (drafts carry a temporary DRAFT- number), so posted journals have no gaps.
         new("finance.journal", "Journals (on posting)", "JV", 5, ResetPolicies.FiscalYear),
