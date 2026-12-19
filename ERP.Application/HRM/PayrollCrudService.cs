@@ -1,4 +1,7 @@
+using ERP.Application.Core;
 using ERP.Application.Interfaces.HRM;
+using ERP.Shared.DTOs.Core;
+using ERP.Shared.Exceptions;
 using ERP.Domain.HRM;
 using ERP.Infrastructure.Database;
 using ERP.Infrastructure.Repositories.HRM;
@@ -7,7 +10,11 @@ using ERP.Shared.DTOs.HRM;
 
 namespace ERP.Application.HRM;
 
-/// <summary>Simplified payroll: Draft → Process (lines + totals) → Process again (Posted).</summary>
+/// <summary>
+/// Simplified payroll: Draft → Process (lines + totals) → Process again to finalize. With the approval engine
+/// (QAAE, baseline MoM §5) finalizing submits the payroll for approval (PendingApproval); approval posts it,
+/// rejection returns it to Draft for correction.
+/// </summary>
 public class PayrollCrudService : ERP.Application.Interfaces.HRM.IPayrollService
 {
     /// <summary>Flat tax rate for the simplified gross→net formula.</summary>
@@ -16,14 +23,20 @@ public class PayrollCrudService : ERP.Application.Interfaces.HRM.IPayrollService
     private readonly IPayrollRepository _payrolls;
     private readonly IPayrollLineRepository _lines;
     private readonly IEmployeeRepository _employees;
+    public const string PayrollDocType = "hrm.payroll";
+    public const string PendingApproval = "PendingApproval";
+
     private readonly ERPDbContext _db;
+    private readonly IApprovalEngine? _approvals;
 
     public PayrollCrudService(
         IPayrollRepository payrolls,
         IPayrollLineRepository lines,
         IEmployeeRepository employees,
-        ERPDbContext db)
+        ERPDbContext db,
+        IApprovalEngine? approvals = null)
     {
+        _approvals = approvals;
         _payrolls = payrolls;
         _lines = lines;
         _employees = employees;
@@ -146,6 +159,26 @@ public class PayrollCrudService : ERP.Application.Interfaces.HRM.IPayrollService
         if (string.Equals(entity.Status, "Posted", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Payroll is already Posted.");
 
+        if (string.Equals(entity.Status, PendingApproval, StringComparison.OrdinalIgnoreCase))
+            throw new ConflictException("Payroll is already awaiting finalization approval.");
+
+        if (string.Equals(entity.Status, "Processed", StringComparison.OrdinalIgnoreCase) && _approvals != null)
+        {
+            entity.Status = PendingApproval;
+            entity.UpdatedAt = DateTime.UtcNow;
+            entity.UpdatedBy = userId == Guid.Empty ? null : userId.ToString();
+            await _approvals.StageAsync(new SubmitApprovalDto
+            {
+                DocumentType = PayrollDocType,
+                DocumentId = entity.Id,
+                CompanyId = entity.CompanyId == Guid.Empty ? null : entity.CompanyId,
+                Title = $"Payroll {NumberOf(entity)}: {entity.PayPeriodStart:yyyy-MM-dd}..{entity.PayPeriodEnd:yyyy-MM-dd}",
+                Summary = $"{entity.PayrollLines?.Count ?? 0} employee(s); gross {entity.TotalGross:0.##}, deductions {entity.TotalDeductions:0.##}, net {entity.TotalNet:0.##}.",
+                Amount = entity.TotalNet
+            }, tenantId, userId);
+            return await _payrolls.UpdateAsync(entity);
+        }
+
         if (string.Equals(entity.Status, "Processed", StringComparison.OrdinalIgnoreCase))
         {
             entity.Status = "Posted";
@@ -161,6 +194,23 @@ public class PayrollCrudService : ERP.Application.Interfaces.HRM.IPayrollService
 
         await GenerateLinesAsync(entity, tenantId, userId);
         return true;
+    }
+
+    public Task<PayrollDto> ApproveAsync(Guid payrollId, string? comments, Guid tenantId, Guid userId) =>
+        DecideAsync(payrollId, "Approve", comments, tenantId, userId);
+
+    public Task<PayrollDto> RejectAsync(Guid payrollId, string? comments, Guid tenantId, Guid userId) =>
+        DecideAsync(payrollId, "Reject", comments, tenantId, userId);
+
+    private async Task<PayrollDto> DecideAsync(Guid payrollId, string decision, string? comments, Guid tenantId, Guid userId)
+    {
+        if (_approvals == null) throw new ConflictException("Approvals are not enabled.");
+        if (tenantId == Guid.Empty) throw new ValidationException("Tenant is required.");
+        if (!await _db.Payrolls.AnyAsync(p => p.Id == payrollId && p.TenantId == tenantId && p.IsActive))
+            throw new NotFoundException("Payroll not found.");
+        await _approvals.DecideByDocumentAsync(PayrollDocType, payrollId,
+            new ApprovalDecisionDto { Decision = decision, Comments = comments }, tenantId, userId);
+        return (await GetByIdAsync(payrollId, tenantId))!;
     }
 
     private async Task GenerateLinesAsync(Payroll payroll, Guid tenantId, Guid userId)
@@ -343,4 +393,37 @@ public class PayrollCrudService : ERP.Application.Interfaces.HRM.IPayrollService
     };
 
     public static string NumberOf(Payroll p) => $"PR-{p.PayPeriodStart:yyyyMM}-{p.Id.ToString("N")[..8]}";
+}
+
+/// <summary>Applies QAAE decisions to payroll finalization (document type "hrm.payroll").</summary>
+public class PayrollApprovalHandler : IApprovalCompletionHandler
+{
+    private readonly ERPDbContext _db;
+    public PayrollApprovalHandler(ERPDbContext db) => _db = db;
+    public string DocumentType => PayrollCrudService.PayrollDocType;
+
+    private async Task<Payroll?> FindAsync(ERP.Domain.Core.ApprovalRequest r) =>
+        _db.Payrolls.Local.FirstOrDefault(p => p.Id == r.DocumentId)
+        ?? await _db.Payrolls.FirstOrDefaultAsync(p => p.Id == r.DocumentId && p.TenantId == r.TenantId);
+
+    public async Task OnApprovedAsync(ERP.Domain.Core.ApprovalRequest request, Guid actorUserId)
+    {
+        var p = await FindAsync(request) ?? throw new NotFoundException("Payroll not found.");
+        if (p.Status != PayrollCrudService.PendingApproval) throw new ConflictException($"Payroll is already {p.Status}.");
+        p.Status = "Posted";
+        p.PostedBy = actorUserId == Guid.Empty ? null : actorUserId;
+        p.PostedAt = DateTime.UtcNow;
+        p.UpdatedAt = DateTime.UtcNow;
+        p.UpdatedBy = actorUserId == Guid.Empty ? "system:auto-approve" : actorUserId.ToString();
+    }
+
+    /// <summary>Rejected or withdrawn: back to Draft so HR can correct and process again (lines are regenerated).</summary>
+    public async Task OnRejectedAsync(ERP.Domain.Core.ApprovalRequest request, Guid actorUserId, string? comments)
+    {
+        var p = await FindAsync(request);
+        if (p == null || p.Status != PayrollCrudService.PendingApproval) return;
+        p.Status = "Draft";
+        p.UpdatedAt = DateTime.UtcNow;
+        p.UpdatedBy = actorUserId.ToString();
+    }
 }

@@ -34,6 +34,11 @@ public class EmployeeAdvanceDecisionDto
     public string? Comments { get; set; }
 }
 
+public class PayrollDecisionDto
+{
+    public string? Comments { get; set; }
+}
+
 public class TeamDto
 {
     public Guid Id { get; set; }

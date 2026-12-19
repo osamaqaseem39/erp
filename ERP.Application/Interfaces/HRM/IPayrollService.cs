@@ -13,4 +13,7 @@ public interface IPayrollService
     Task<IEnumerable<PayrollDto>> GetByPeriodAsync(DateTime startDate, DateTime endDate, Guid tenantId);
     /// <summary>Draft → generate lines + Processed; Processed → Posted (immutable).</summary>
     Task<bool> ProcessPayrollAsync(Guid payrollId, Guid tenantId, Guid userId);
+    /// <summary>Decide a payroll awaiting finalization approval (QAAE).</summary>
+    Task<PayrollDto> ApproveAsync(Guid payrollId, string? comments, Guid tenantId, Guid userId);
+    Task<PayrollDto> RejectAsync(Guid payrollId, string? comments, Guid tenantId, Guid userId);
 }

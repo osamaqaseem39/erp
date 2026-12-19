@@ -99,6 +99,16 @@ public class PayrollController : ERP.Api.Abstractions.ControllerBase
         return await HandleAsync(() => _service.ProcessPayrollAsync(id, tenantId, userId));
     }
 
+    [HttpPost("{id}/approve")]
+    [ProducesResponseType(typeof(PayrollDto), OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> Approve(Guid id, [FromBody] PayrollDecisionDto? dto = null) =>
+        await HandleAsync(() => _service.ApproveAsync(id, dto?.Comments, GetTenantId(), GetUserId()));
+
+    [HttpPost("{id}/reject")]
+    [ProducesResponseType(typeof(PayrollDto), OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> Reject(Guid id, [FromBody] PayrollDecisionDto dto) =>
+        await HandleAsync(() => _service.RejectAsync(id, dto.Comments, GetTenantId(), GetUserId()));
+
     [HttpGet("{id}/payslips")]
     [ProducesResponseType(typeof(IEnumerable<PayslipDto>), OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> Payslips(Guid id) =>
