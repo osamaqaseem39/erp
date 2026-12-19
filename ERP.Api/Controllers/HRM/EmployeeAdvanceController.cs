@@ -44,6 +44,16 @@ public class EmployeeAdvanceController : ERP.Api.Abstractions.ControllerBase
         return CreatedAtAction(nameof(Get), new { id = result.Id }, result);
     }
 
+    [HttpPost("{id:guid}/approve")]
+    [ProducesResponseType(typeof(EmployeeAdvanceDto), OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> Approve(Guid id, [FromBody] EmployeeAdvanceDecisionDto? dto = null) =>
+        Ok(await _service.ApproveAsync(id, dto?.Comments, HttpContext.RequireTenantId(), User.RequireUserId()));
+
+    [HttpPost("{id:guid}/reject")]
+    [ProducesResponseType(typeof(EmployeeAdvanceDto), OpenApiResponseTypes.Ok)]
+    public async Task<IActionResult> Reject(Guid id, [FromBody] EmployeeAdvanceDecisionDto dto) =>
+        Ok(await _service.RejectAsync(id, dto.Comments, HttpContext.RequireTenantId(), User.RequireUserId()));
+
     [HttpPost("{id:guid}/recover")]
     [ProducesResponseType(typeof(EmployeeAdvanceDto), OpenApiResponseTypes.Ok)]
     public async Task<IActionResult> Recover(Guid id, [FromBody] RecoverEmployeeAdvanceDto dto) =>

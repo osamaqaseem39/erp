@@ -395,6 +395,7 @@ public static class ModuleServiceCollectionExtensions
         services.AddScoped<ERP.Application.Core.IApprovalCompletionHandler, ERP.Application.HRM.PromotionApprovalHandler>();
         services.AddScoped<ERP.Application.Core.IApprovalCompletionHandler, ERP.Application.HRM.IncentiveApprovalHandler>();
         services.AddScoped<ERP.Application.Core.IApprovalCompletionHandler, ERP.Application.HRM.LeaveApprovalHandler>();
+        services.AddScoped<ERP.Application.Core.IApprovalCompletionHandler, ERP.Application.HRM.EmployeeAdvanceApprovalHandler>();
         return services;
     }
 
