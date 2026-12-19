@@ -658,7 +658,13 @@ public class ERPDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.Property(e => e.DocumentType).IsRequired().HasMaxLength(50);
             entity.Property(e => e.FileUrl).IsRequired().HasMaxLength(1000);
-            
+            entity.Property(e => e.DocumentName).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.DocumentNumber).HasMaxLength(100);
+            entity.Property(e => e.OriginalFileName).HasMaxLength(260);
+            entity.Property(e => e.ContentType).HasMaxLength(100);
+            entity.Property(e => e.Notes).HasMaxLength(1000);
+            entity.HasIndex(e => new { e.TenantId, e.ExpiryDate });
+
             entity.HasOne(e => e.Employee)
                 .WithMany(e => e.Documents)
                 .HasForeignKey(e => e.EmployeeId)

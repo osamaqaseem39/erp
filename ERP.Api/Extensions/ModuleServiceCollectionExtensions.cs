@@ -379,6 +379,15 @@ public static class ModuleServiceCollectionExtensions
         services.AddScoped<ERP.Application.Interfaces.HRM.ILeaveTypeService, LeaveTypeService>();
         services.AddScoped<ERP.Application.Interfaces.HRM.ILeaveBalanceService, LeaveBalanceService>();
         services.AddScoped<ERP.Application.HRM.IEmployeeAdvanceService, ERP.Application.HRM.EmployeeAdvanceService>();
+        services.AddScoped<ERP.Application.HRM.IEmployeeDocumentService, ERP.Application.HRM.EmployeeDocumentService>();
+        services.AddSingleton<ERP.Shared.Abstractions.IEmployeeDocumentStorage>(sp =>
+        {
+            var env = sp.GetService<Microsoft.AspNetCore.Hosting.IWebHostEnvironment>();
+            var root = env != null
+                ? System.IO.Path.Combine(env.ContentRootPath, "App_Data", "employee-docs")
+                : System.IO.Path.Combine(System.IO.Path.GetTempPath(), "erp-employee-docs");
+            return new ERP.Infrastructure.Storage.LocalEmployeeDocumentStorage(root);
+        });
         services.AddScoped<ERP.Application.HRM.ITeamService, ERP.Application.HRM.TeamService>();
         return services;
     }
