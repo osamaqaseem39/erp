@@ -66,6 +66,9 @@ public class ProcurementDocsPersistenceTests
         Assert.NotNull(loaded);
         Assert.Single(loaded!.Details!);
         Assert.Equal(33m, loaded.Details![0].TotalAmount);
+        // The line's foreign key to the GRN (GoodsReceiptNoteId) is filled; on SQL Server an empty one failed the insert.
+        Assert.Equal(id, await db.GoodsReceiptNoteDetails.AsNoTracking()
+            .Where(d => d.GRNId == id).Select(d => EF.Property<Guid>(d, "GoodsReceiptNoteId")).SingleAsync());
         Assert.True(await svc.ApproveAsync(id, Tenant, User));
         Assert.Equal("Posted", (await svc.GetByIdAsync(id, Tenant))!.Status);
         Assert.Equal(3m, await stock.GetStockLevelAsync(Item, Warehouse, Tenant));
