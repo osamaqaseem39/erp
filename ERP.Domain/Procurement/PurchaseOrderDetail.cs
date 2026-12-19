@@ -12,6 +12,16 @@ public class PurchaseOrderDetail : BaseEntity
     public decimal TaxAmount { get; set; } = 0;
     public decimal NetAmount { get; set; }
     public decimal ReceivedQuantity { get; set; } = 0; // updated on GRN
+
+    // PO controls: chemical / packaging line attributes
+    public string? Specification { get; set; }
+    public string? Origin { get; set; }
+    public string? Brand { get; set; }
+    public string? Packing { get; set; }
+    public string? BatchWeight { get; set; }
+    public DateTime? RequiredDeliveryDate { get; set; }
+    public bool QcRequired { get; set; } = true;
+    public string? Remarks { get; set; }
     public new string CreatedBy { get; set; } = string.Empty;
     
     // Navigation properties

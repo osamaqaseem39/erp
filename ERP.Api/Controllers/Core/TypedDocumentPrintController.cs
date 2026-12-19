@@ -28,6 +28,7 @@ public class TypedDocumentPrintController : ERP.Api.Abstractions.ControllerBase
     private readonly IPurchaseOrderService _purchaseOrders;
     private readonly IDispatchAdviceService _dispatch;
     private readonly IAccountingService _accounting;
+    private readonly ERP.Application.Procurement.IPoControlService? _poControls;
 
     public TypedDocumentPrintController(
         IPdfDocumentService pdf,
@@ -37,8 +38,10 @@ public class TypedDocumentPrintController : ERP.Api.Abstractions.ControllerBase
         IPurchaseOrderService purchaseOrders,
         IDispatchAdviceService dispatch,
         IAccountingService accounting,
-        ILogger<TypedDocumentPrintController> logger) : base(logger)
+        ILogger<TypedDocumentPrintController> logger,
+        ERP.Application.Procurement.IPoControlService? poControls = null) : base(logger)
     {
+        _poControls = poControls;
         _pdf = pdf;
         _salesOrders = salesOrders;
         _salesInvoices = salesInvoices;
@@ -117,6 +120,12 @@ public class TypedDocumentPrintController : ERP.Api.Abstractions.ControllerBase
         var tenantId = HttpContext.RequireTenantId();
         var doc = await _purchaseOrders.GetByIdAsync(id, tenantId);
         if (doc == null) return NotFound();
+        if (_poControls != null)
+        {
+            // Client layouts: chemical / packaging / general PO with terms, approvals and signature blocks.
+            var (title, printLines) = await _poControls.BuildPrintAsync(id, tenantId);
+            return Pdf($"PO-{doc.PurchaseOrderNumber}", title, printLines);
+        }
         var details = doc.Details ?? doc.PurchaseOrderDetails ?? [];
         var lines = new List<string>
         {

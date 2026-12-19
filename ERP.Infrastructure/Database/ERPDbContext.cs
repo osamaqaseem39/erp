@@ -197,6 +197,10 @@ public class ERPDbContext : DbContext
     public DbSet<SupplierSample> SupplierSamples { get; set; }
     public DbSet<SupplierSampleTest> SupplierSampleTests { get; set; }
     public DbSet<VendorEvaluation> VendorEvaluations { get; set; }
+    public DbSet<PurchaseOrderApprovalStep> PurchaseOrderApprovalSteps { get; set; }
+    public DbSet<PurchaseOrderSchedule> PurchaseOrderSchedules { get; set; }
+    public DbSet<PoConversion> PoConversions { get; set; }
+    public DbSet<PoDispatch> PoDispatches { get; set; }
     public DbSet<InwardGatePass> InwardGatePasses { get; set; }
     public DbSet<InwardGatePassLine> InwardGatePassLines { get; set; }
     public DbSet<QuarantineReceipt> QuarantineReceipts { get; set; }
@@ -1540,6 +1544,21 @@ public class ERPDbContext : DbContext
             entity.ToTable("VendorEvaluations");
             entity.Property(e => e.WeightedScore).HasPrecision(9, 2);
         });
+        modelBuilder.Entity<PurchaseOrder>().Property(e => e.AdvancePaymentPercent).HasPrecision(9, 2);
+        modelBuilder.Entity<PurchaseOrderApprovalStep>().ToTable("PurchaseOrderApprovalSteps");
+        modelBuilder.Entity<PurchaseOrderSchedule>(entity =>
+        {
+            entity.ToTable("PurchaseOrderSchedules");
+            entity.Property(e => e.ScheduledQty).HasPrecision(18, 4);
+            entity.Property(e => e.ReceivedQty).HasPrecision(18, 4);
+        });
+        modelBuilder.Entity<PoConversion>(entity =>
+        {
+            entity.ToTable("PoConversions");
+            entity.Property(e => e.SourceQty).HasPrecision(18, 4);
+            entity.Property(e => e.SourceValue).HasPrecision(18, 2);
+        });
+        modelBuilder.Entity<PoDispatch>().ToTable("PoDispatches");
         modelBuilder.Entity<InwardGatePass>(entity =>
         {
             entity.ToTable("InwardGatePasses");

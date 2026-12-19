@@ -26,6 +26,17 @@ public class PurchaseOrderDto : BaseDto
     public string? Terms { get; set; }
     public string? ShippingAddress { get; set; }
     public string? BillingAddress { get; set; }
+    public string? PoType { get; set; }
+    public string? MaterialCategory { get; set; }
+    public string? VendorTaxStatus { get; set; }
+    public Guid? PurchaseRequisitionId { get; set; }
+    public string? ScheduleType { get; set; }
+    public DateTime? ScheduleStartDate { get; set; }
+    public DateTime? ScheduleEndDate { get; set; }
+    public string? ShipTo { get; set; }
+    public string? TaxApplicable { get; set; }
+    public decimal? AdvancePaymentPercent { get; set; }
+    public string? ApprovalStatus { get; set; }
     public List<PurchaseOrderDetailDto>? Details { get; set; }
     public List<PurchaseOrderDetailDto>? PurchaseOrderDetails { get; set; }
 }
@@ -49,6 +60,16 @@ public class CreatePurchaseOrderDto : CreateDto
     public string? Terms { get; set; }
     public string? ShippingAddress { get; set; }
     public string? BillingAddress { get; set; }
+    public string? PoType { get; set; }
+    public string? MaterialCategory { get; set; }
+    public string? VendorTaxStatus { get; set; }
+    public Guid? PurchaseRequisitionId { get; set; }
+    public string? ScheduleType { get; set; }
+    public DateTime? ScheduleStartDate { get; set; }
+    public DateTime? ScheduleEndDate { get; set; }
+    public string? ShipTo { get; set; }
+    public string? TaxApplicable { get; set; }
+    public decimal? AdvancePaymentPercent { get; set; }
     public List<CreatePurchaseOrderDetailDto> Details { get; set; } = new();
 }
 
@@ -73,6 +94,16 @@ public class UpdatePurchaseOrderDto : UpdateDto
     public string? Terms { get; set; }
     public string? ShippingAddress { get; set; }
     public string? BillingAddress { get; set; }
+    public string? PoType { get; set; }
+    public string? MaterialCategory { get; set; }
+    public string? VendorTaxStatus { get; set; }
+    public Guid? PurchaseRequisitionId { get; set; }
+    public string? ScheduleType { get; set; }
+    public DateTime? ScheduleStartDate { get; set; }
+    public DateTime? ScheduleEndDate { get; set; }
+    public string? ShipTo { get; set; }
+    public string? TaxApplicable { get; set; }
+    public decimal? AdvancePaymentPercent { get; set; }
     public List<CreatePurchaseOrderDetailDto> Details { get; set; } = new();
 }
 
@@ -96,6 +127,13 @@ public class PurchaseOrderDetailDto
     public DateTime CreatedAt { get; set; }
     public string? CreatedBy { get; set; }
     public string? Notes { get; set; }
+    public string? Specification { get; set; }
+    public string? Origin { get; set; }
+    public string? Brand { get; set; }
+    public string? Packing { get; set; }
+    public string? BatchWeight { get; set; }
+    public DateTime? RequiredDeliveryDate { get; set; }
+    public bool? QcRequired { get; set; }
 }
 
 public class CreatePurchaseOrderDetailDto
@@ -106,6 +144,13 @@ public class CreatePurchaseOrderDetailDto
     public decimal Discount { get; set; }
     public decimal TaxRate { get; set; }
     public string? Notes { get; set; }
+    public string? Specification { get; set; }
+    public string? Origin { get; set; }
+    public string? Brand { get; set; }
+    public string? Packing { get; set; }
+    public string? BatchWeight { get; set; }
+    public DateTime? RequiredDeliveryDate { get; set; }
+    public bool? QcRequired { get; set; }
 }
 
 public class UpdatePurchaseOrderDetailDto

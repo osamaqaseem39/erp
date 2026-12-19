@@ -4,6 +4,7 @@ using ERP.Domain.Procurement;
 using ERP.Infrastructure.Interfaces.Procurement;
 using ERP.Infrastructure.Repositories.Procurement;
 using ERP.Shared.DTOs.Procurement;
+using ERP.Shared.Exceptions;
 
 namespace ERP.Application.Procurement;
 
@@ -24,13 +25,16 @@ public class PurchaseOrderService : IPurchaseOrderService
     private readonly IPurchaseOrderRepository _repository;
     private readonly IPurchaseOrderDetailRepository _detailRepository;
     private readonly IVendorSelectionService? _vendorSelection;
+    private readonly IPoControlService? _poControls;
 
     public PurchaseOrderService(
         IPurchaseOrderRepository repository,
         IPurchaseOrderDetailRepository detailRepository,
-        IVendorSelectionService? vendorSelection = null)
+        IVendorSelectionService? vendorSelection = null,
+        IPoControlService? poControls = null)
     {
         _vendorSelection = vendorSelection;
+        _poControls = poControls;
         _repository = repository;
         _detailRepository = detailRepository;
     }
@@ -68,6 +72,9 @@ public class PurchaseOrderService : IPurchaseOrderService
             CreatedBy = userId.ToString(),
             CreatedAt = DateTime.UtcNow
         };
+        ApplyControlFields(entity, dto.PoType, dto.MaterialCategory, dto.VendorTaxStatus, dto.PurchaseRequisitionId,
+            dto.ScheduleType, dto.ScheduleStartDate, dto.ScheduleEndDate, dto.ShipTo, dto.TaxApplicable,
+            dto.AdvancePaymentPercent, dto.Notes);
 
         ApplyLineTotals(entity, dto.Details);
         var id = await _repository.CreateAsync(entity);
@@ -80,6 +87,7 @@ public class PurchaseOrderService : IPurchaseOrderService
         var entity = await _repository.GetByIdAsync(dto.Id, tenantId);
         if (entity == null) return false;
         if (IsImmutable(entity.Status)) return false;
+        _poControls?.EnsureEditable(entity);
 
         if (dto.CompanyId.HasValue) entity.CompanyId = dto.CompanyId.Value;
         if (dto.VendorId.HasValue) entity.VendorId = dto.VendorId.Value;
@@ -91,6 +99,9 @@ public class PurchaseOrderService : IPurchaseOrderService
         if (dto.PaymentTerms != null) entity.PaymentTerms = dto.PaymentTerms;
         if (dto.DeliveryTerms != null) entity.DeliveryTerms = dto.DeliveryTerms;
         else if (dto.Terms != null) entity.DeliveryTerms = dto.Terms;
+        ApplyControlFields(entity, dto.PoType, dto.MaterialCategory, dto.VendorTaxStatus, dto.PurchaseRequisitionId,
+            dto.ScheduleType, dto.ScheduleStartDate, dto.ScheduleEndDate, dto.ShipTo, dto.TaxApplicable,
+            dto.AdvancePaymentPercent, dto.Notes);
         // ERP-FIX-5: status only via approve/reject (or GRN receipt side-effects)
         entity.UpdatedBy = userId.ToString();
         entity.UpdatedAt = DateTime.UtcNow;
@@ -139,6 +150,8 @@ public class PurchaseOrderService : IPurchaseOrderService
             return false;
         // ERP-FIX-6: creator cannot final-approve
         DocumentWorkflow.EnsureNotSameActor(entity.CreatedBy, userId, "purchase order");
+        // Client control: issue through the 6-step approval hierarchy (procurement.poControls).
+        if (_poControls != null) await _poControls.EnsureDirectApproveAllowedAsync(entity);
         // Client control: no purchase order before vendor/sample approval (procurement.vendorApprovalGate).
         if (_vendorSelection != null)
         {
@@ -187,11 +200,51 @@ public class PurchaseOrderService : IPurchaseOrderService
                 TaxAmount = computed.TaxAmount,
                 NetAmount = computed.NetAmount,
                 ReceivedQuantity = 0,
+                Specification = Clean(lineDto.Specification),
+                Origin = Clean(lineDto.Origin),
+                Brand = Clean(lineDto.Brand),
+                Packing = Clean(lineDto.Packing),
+                BatchWeight = Clean(lineDto.BatchWeight),
+                RequiredDeliveryDate = lineDto.RequiredDeliveryDate,
+                QcRequired = lineDto.QcRequired ?? true,
+                Remarks = Clean(lineDto.Notes),
                 CreatedBy = userId.ToString(),
                 CreatedAt = DateTime.UtcNow
             };
             await _detailRepository.CreateAsync(detail);
         }
+    }
+
+    private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    /// <summary>PO-control header fields; null leaves a value unchanged. Lists follow the client's PO register.</summary>
+    private static void ApplyControlFields(PurchaseOrder e, string? poType, string? category, string? taxStatus, Guid? prId,
+        string? scheduleType, DateTime? start, DateTime? end, string? shipTo, string? taxApplicable, decimal? advance, string? remarks)
+    {
+        if (poType != null) e.PoType = Pick(poType, PoControlService.PoTypes, "poType");
+        if (category != null) e.MaterialCategory = Pick(category, PoControlService.MaterialCategories, "materialCategory");
+        if (taxStatus != null) e.VendorTaxStatus = Clean(taxStatus);
+        if (prId.HasValue) e.PurchaseRequisitionId = prId == Guid.Empty ? null : prId;
+        if (scheduleType != null) e.ScheduleType = Pick(scheduleType, PoControlService.ScheduleTypes, "scheduleType");
+        if (start.HasValue) e.ScheduleStartDate = start;
+        if (end.HasValue) e.ScheduleEndDate = end;
+        if (e.ScheduleStartDate.HasValue && e.ScheduleEndDate.HasValue && e.ScheduleEndDate < e.ScheduleStartDate)
+            throw ValidationException.ForField("scheduleEndDate", "Schedule end date is before the start date.");
+        if (shipTo != null) e.ShipTo = Clean(shipTo);
+        if (taxApplicable != null) e.TaxApplicable = Pick(taxApplicable, ["Yes", "No", "Included in Price"], "taxApplicable");
+        if (advance.HasValue)
+        {
+            if (advance < 0 || advance > 100) throw ValidationException.ForField("advancePaymentPercent", "Advance payment % must be 0-100.");
+            e.AdvancePaymentPercent = advance.Value;
+        }
+        if (remarks != null) e.Remarks = Clean(remarks);
+    }
+
+    private static string? Pick(string value, IReadOnlyCollection<string> allowed, string field)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        return allowed.FirstOrDefault(a => a.Equals(value.Trim(), StringComparison.OrdinalIgnoreCase))
+               ?? throw ValidationException.ForField(field, $"Must be one of: {string.Join(", ", allowed)}.");
     }
 
     private static void ApplyLineTotals(PurchaseOrder entity, IEnumerable<CreatePurchaseOrderDetailDto> details)
@@ -265,6 +318,18 @@ public class PurchaseOrderService : IPurchaseOrderService
             TotalAmount = entity.TotalAmount,
             Status = entity.Status,
             ApprovedBy = string.IsNullOrEmpty(entity.ApprovedBy) ? null : entity.ApprovedBy,
+            Notes = entity.Remarks,
+            PoType = entity.PoType,
+            MaterialCategory = entity.MaterialCategory,
+            VendorTaxStatus = entity.VendorTaxStatus,
+            PurchaseRequisitionId = entity.PurchaseRequisitionId,
+            ScheduleType = entity.ScheduleType,
+            ScheduleStartDate = entity.ScheduleStartDate,
+            ScheduleEndDate = entity.ScheduleEndDate,
+            ShipTo = entity.ShipTo,
+            TaxApplicable = entity.TaxApplicable,
+            AdvancePaymentPercent = entity.AdvancePaymentPercent,
+            ApprovalStatus = entity.ApprovalStatus,
             CreatedAt = entity.CreatedAt,
             UpdatedAt = entity.UpdatedAt,
             CreatedBy = entity.CreatedBy,
@@ -290,6 +355,14 @@ public class PurchaseOrderService : IPurchaseOrderService
         NetAmount = detail.NetAmount,
         TotalPrice = detail.NetAmount,
         ReceivedQuantity = detail.ReceivedQuantity,
+        Notes = detail.Remarks,
+        Specification = detail.Specification,
+        Origin = detail.Origin,
+        Brand = detail.Brand,
+        Packing = detail.Packing,
+        BatchWeight = detail.BatchWeight,
+        RequiredDeliveryDate = detail.RequiredDeliveryDate,
+        QcRequired = detail.QcRequired,
         CreatedAt = detail.CreatedAt,
         CreatedBy = detail.CreatedBy
     };
