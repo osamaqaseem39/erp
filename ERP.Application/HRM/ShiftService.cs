@@ -318,6 +318,7 @@ public class ShiftService : IShiftService
         var holidays = await HolidayService.ForEmployeesAsync(_db, tenantId,
             employees.Select(e => (e.Id, e.WorkLocationId)).ToList(), f, t);
 
+        var policies = await AttendancePolicyService.ActiveAsync(_db, tenantId);
         var companyZone = await CompanyZoneAsync(tenantId);
         var sheet = new AttendanceSheetDto { From = f, To = t };
 
@@ -328,6 +329,7 @@ public class ShiftService : IShiftService
             var empEntries = entries.Where(x => x.EmployeeId == emp.Id).ToList();
             var empLeaves = leaves.Where(l => l.EmployeeId == emp.Id).ToList();
             var sum = new ShiftAttendanceSummaryDto { EmployeeId = emp.Id, EmployeeName = name, EmployeeCode = emp.EmployeeCode };
+            var policy = AttendancePolicyService.Resolve(policies, emp);
 
             for (var d = f; d <= t; d = d.AddDays(1))
             {
@@ -335,13 +337,14 @@ public class ShiftService : IShiftService
                 var shift = a != null && shifts.TryGetValue(a.ShiftId, out var s) ? s : defaultShift;
                 var onLeave = empLeaves.Any(l => l.StartDate.Date <= d && l.EndDate.Date >= d);
                 var holiday = holidays.TryGetValue(emp.Id, out var hd) && hd.TryGetValue(d, out var h) ? h : null;
-                var day = Evaluate(d, shift, empEntries, onLeave, companyZone, holiday);
+                var day = Evaluate(d, shift, empEntries, onLeave, companyZone, holiday, policy);
                 day.EmployeeId = emp.Id;
                 day.EmployeeName = name;
                 day.EmployeeCode = emp.EmployeeCode;
                 sheet.Days.Add(day);
                 Accumulate(sum, day);
             }
+            AttendancePolicyService.ApplyDeductions(sum, policy);
             sheet.Summary.Add(sum);
         }
         return sheet;
@@ -349,8 +352,17 @@ public class ShiftService : IShiftService
 
     /// <summary>Evaluates one employee-day against a shift. Public for tests.</summary>
     /// <param name="holiday">A holiday that applies to this employee and day (full or half day), if any.</param>
+    /// <param name="policy">The attendance policy for this employee, if any: grace, half-day and overtime rules.</param>
     public static AttendanceDayDto Evaluate(DateTime date, Shift? shift, IEnumerable<TimeEntry> entries, bool onLeave, TimeZoneInfo fallbackZone,
-        Holiday? holiday = null)
+        Holiday? holiday = null, AttendancePolicy? policy = null)
+    {
+        var day = EvaluateCore(date, shift, entries, onLeave, fallbackZone, holiday, policy);
+        if (policy is { OvertimeAllowed: false }) day.OvertimeMinutes = 0;
+        return day;
+    }
+
+    private static AttendanceDayDto EvaluateCore(DateTime date, Shift? shift, IEnumerable<TimeEntry> entries, bool onLeave, TimeZoneInfo fallbackZone,
+        Holiday? holiday, AttendancePolicy? policy)
     {
         var zone = shift?.TimeZone != null && TryZone(shift.TimeZone, out var z) ? z : fallbackZone;
         var day = new AttendanceDayDto { Date = date.Date, ShiftName = shift?.ShiftName, HolidayName = holiday?.Name };
@@ -429,20 +441,22 @@ public class ShiftService : IShiftService
 
         var firstIn = local[0].In;
         var late = (int)(firstIn - start).TotalMinutes;
-        if (late > shift.GracePeriodMinutes) day.LateMinutes = late;
+        if (late > (policy?.LateGraceMinutes ?? shift.GracePeriodMinutes)) day.LateMinutes = late;
 
         if (day.LastOut != null)
         {
             var lastOut = local.Where(p => p.Out.HasValue).Max(p => p.Out!.Value);
             var early = (int)(end - lastOut).TotalMinutes;
-            if (early > shift.GracePeriodMinutes) day.EarlyLeaveMinutes = early;
+            if (early > (policy?.EarlyLeaveGraceMinutes ?? shift.GracePeriodMinutes)) day.EarlyLeaveMinutes = early;
         }
 
         var extra = net - day.ScheduledMinutes;
-        if (extra > 0 && extra >= Math.Max(1, shift.OvertimeAfterMinutes)) day.OvertimeMinutes = extra;
+        if (extra > 0 && extra >= Math.Max(1, policy?.OvertimeAfterMinutes ?? shift.OvertimeAfterMinutes)) day.OvertimeMinutes = extra;
 
         var halfDay = shift.HalfDayMinutes > 0 && !halfHoliday ? shift.HalfDayMinutes : day.ScheduledMinutes / 2;
-        if (!day.MissingCheckOut && net < halfDay) day.Status = "HalfDay";
+        if (policy is { MissingCheckOutAsAbsent: true } && day.MissingCheckOut && net == 0) day.Status = "Absent";
+        else if (!day.MissingCheckOut && net < halfDay) day.Status = "HalfDay";
+        else if (policy?.HalfDayIfLateByMinutes is int lateCap && day.LateMinutes > lateCap) day.Status = "HalfDay";
         else if (day.LateMinutes > 0) day.Status = "Late";
         else day.Status = "Present";
         return day;
@@ -466,6 +480,8 @@ public class ShiftService : IShiftService
         s.WorkedMinutes += d.WorkedMinutes;
         s.LateMinutes += d.LateMinutes;
         s.EarlyLeaveMinutes += d.EarlyLeaveMinutes;
+        if (d.EarlyLeaveMinutes > 0) s.EarlyLeaveDays++;
+        if (d.MissingCheckOut) s.MissingCheckOutDays++;
         s.OvertimeMinutes += d.OvertimeMinutes;
     }
 
