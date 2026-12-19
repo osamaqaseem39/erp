@@ -82,6 +82,11 @@ public class ERPDbContext : DbContext
     public DbSet<ApprovalAction> ApprovalActions { get; set; }
     public DbSet<ApprovalDelegation> ApprovalDelegations { get; set; }
     public DbSet<UserNotification> UserNotifications { get; set; }
+    public DbSet<ERP.Domain.Workplace.Meeting> Meetings { get; set; }
+    public DbSet<ERP.Domain.Workplace.MeetingParticipant> MeetingParticipants { get; set; }
+    public DbSet<ERP.Domain.Workplace.MeetingActionItem> MeetingActionItems { get; set; }
+    public DbSet<ERP.Domain.Workplace.WorkTask> WorkTasks { get; set; }
+    public DbSet<ERP.Domain.Workplace.WorkTaskComment> WorkTaskComments { get; set; }
     public DbSet<PromotionRule> PromotionRules { get; set; }
     public DbSet<PromotionRecommendation> PromotionRecommendations { get; set; }
     public DbSet<IncentiveScheme> IncentiveSchemes { get; set; }
@@ -983,6 +988,53 @@ public class ERPDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Reason).HasMaxLength(500);
             entity.HasIndex(e => new { e.TenantId, e.ToUserId });
+        });
+        // Digital workplace: meetings → minutes → tasks (Questech baseline §9/§10)
+        modelBuilder.Entity<ERP.Domain.Workplace.Meeting>(entity =>
+        {
+            entity.ToTable("Meetings", "WS");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.MeetingNumber).IsRequired().HasMaxLength(40);
+            entity.Property(e => e.Title).IsRequired().HasMaxLength(300);
+            entity.Property(e => e.Agenda).HasMaxLength(4000);
+            entity.Property(e => e.Location).HasMaxLength(300);
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(30);
+            entity.HasMany(e => e.Participants).WithOne(p => p.Meeting).HasForeignKey(p => p.MeetingId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasMany(e => e.ActionItems).WithOne(p => p.Meeting).HasForeignKey(p => p.MeetingId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.TenantId, e.ScheduledAt });
+        });
+        modelBuilder.Entity<ERP.Domain.Workplace.MeetingParticipant>(entity =>
+        {
+            entity.ToTable("MeetingParticipants", "WS");
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.TenantId, e.UserId });
+        });
+        modelBuilder.Entity<ERP.Domain.Workplace.MeetingActionItem>(entity =>
+        {
+            entity.ToTable("MeetingActionItems", "WS");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Description).IsRequired().HasMaxLength(1000);
+            entity.Property(e => e.Priority).IsRequired().HasMaxLength(20);
+        });
+        modelBuilder.Entity<ERP.Domain.Workplace.WorkTask>(entity =>
+        {
+            entity.ToTable("Tasks", "WS");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.TaskNumber).IsRequired().HasMaxLength(40);
+            entity.Property(e => e.Title).IsRequired().HasMaxLength(300);
+            entity.Property(e => e.Description).HasMaxLength(4000);
+            entity.Property(e => e.Priority).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.CompletionNote).HasMaxLength(4000);
+            entity.HasMany(e => e.Comments).WithOne(c => c.Task).HasForeignKey(c => c.TaskId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.TenantId, e.AssigneeUserId, e.Status });
+            entity.HasIndex(e => new { e.Status, e.DueDate });
+        });
+        modelBuilder.Entity<ERP.Domain.Workplace.WorkTaskComment>(entity =>
+        {
+            entity.ToTable("TaskComments", "WS");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Text).IsRequired().HasMaxLength(2000);
         });
         modelBuilder.Entity<UserNotification>(entity =>
         {

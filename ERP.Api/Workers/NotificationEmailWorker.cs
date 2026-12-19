@@ -23,11 +23,14 @@ public sealed class NotificationEmailWorker : BackgroundService
         {
             try
             {
-                if (_config.GetValue("Notifications:EmailEnabled", true))
                 {
                     using var scope = _scopes.CreateScope();
+                    // Overdue task reminders become notifications first, so they go out in the same tick.
+                    await scope.ServiceProvider.GetRequiredService<ERP.Application.Workplace.IWorkTaskService>()
+                        .NotifyOverdueAsync(DateTime.UtcNow, stoppingToken);
                     var svc = scope.ServiceProvider.GetRequiredService<IUserNotificationService>();
-                    await svc.DispatchEmailsAsync(50, stoppingToken);
+                    if (_config.GetValue("Notifications:EmailEnabled", true))
+                        await svc.DispatchEmailsAsync(50, stoppingToken);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }

@@ -104,3 +104,20 @@ public class UserNotificationService : IUserNotificationService
         return rows.Count;
     }
 }
+
+/// <summary>Queues an in-app notification (emailed later by the worker). Tracked only: saves with the caller's unit of work.</summary>
+public static class Notify
+{
+    public static void Add(ERPDbContext db, Guid tenantId, Guid userId, string kind, string title, string body, string? link,
+        string? documentType = null, Guid? documentId = null, Guid? approvalRequestId = null, string createdBy = "system")
+    {
+        if (userId == Guid.Empty) return;
+        db.UserNotifications.Add(new ERP.Domain.Core.UserNotification
+        {
+            Id = Guid.NewGuid(), TenantId = tenantId, UserId = userId, Kind = kind,
+            Title = title.Length > 300 ? title[..300] : title,
+            Body = body.Length > 2000 ? body[..2000] : body,
+            Link = link, ApprovalRequestId = approvalRequestId, DocumentType = documentType, DocumentId = documentId, CreatedBy = createdBy
+        });
+    }
+}

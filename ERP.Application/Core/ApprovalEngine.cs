@@ -631,14 +631,9 @@ public class ApprovalEngine : IApprovalEngine
     }
 
     private void AddNotification(ApprovalRequest req, Guid userId, string kind, string title, string body) =>
-        _db.UserNotifications.Add(new UserNotification
-        {
-            Id = Guid.NewGuid(), TenantId = req.TenantId, UserId = userId, Kind = kind,
-            Title = title.Length > 300 ? title[..300] : title,
-            Body = body.Length > 2000 ? body[..2000] : body,
-            Link = kind == "ApprovalPending" ? "/m/approvals/inbox" : "/m/approvals/submitted", ApprovalRequestId = req.Id,
-            DocumentType = req.DocumentType, DocumentId = req.DocumentId, CreatedBy = "approval-engine"
-        });
+        Notify.Add(_db, req.TenantId, userId, kind, title, body,
+            kind == "ApprovalPending" ? "/m/approvals/inbox" : "/m/approvals/submitted",
+            req.DocumentType, req.DocumentId, req.Id, "approval-engine");
 
     private static string AmountText(ApprovalRequest req) => req.Amount is { } a ? $" ({a:#,0.##})" : "";
 

@@ -394,6 +394,9 @@ public static class ModuleServiceCollectionExtensions
         services.AddScoped<ERP.Application.HRM.IPromotionIncentiveService, ERP.Application.HRM.PromotionIncentiveService>();
         services.AddScoped<ERP.Application.Core.IApprovalEngine, ERP.Application.Core.ApprovalEngine>();
         services.AddScoped<ERP.Application.Core.IUserNotificationService, ERP.Application.Core.UserNotificationService>();
+        services.AddScoped<ERP.Application.Workplace.IWorkTaskService, ERP.Application.Workplace.WorkTaskService>();
+        services.AddScoped<ERP.Application.Workplace.IMeetingService, ERP.Application.Workplace.MeetingService>();
+        services.AddScoped<ERP.Application.Core.IApprovalCompletionHandler, ERP.Application.Workplace.MinutesApprovalHandler>();
         services.AddScoped<ERP.Application.Core.IApprovalCompletionHandler, ERP.Application.HRM.PromotionApprovalHandler>();
         services.AddScoped<ERP.Application.Core.IApprovalCompletionHandler, ERP.Application.HRM.IncentiveApprovalHandler>();
         services.AddScoped<ERP.Application.Core.IApprovalCompletionHandler, ERP.Application.HRM.LeaveApprovalHandler>();
