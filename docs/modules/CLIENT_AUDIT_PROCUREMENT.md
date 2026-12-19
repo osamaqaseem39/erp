@@ -142,11 +142,14 @@ the PO unit price.
   withholding. With `procurement.matchBeforePayment` on, a voucher waits in *Pending Match* until the
   match is approved. Prepared → checked (not the preparer) → authorized (neither preparer nor checker)
   → paid. Paying creates a completed supplier payment of the **net** amount through the existing payments
-  engine (posts Dr AP / Cr bank or cash), in the same transaction. Hold (with reason) / release and reject
+  engine (posts Dr AP / Cr bank or cash), in the same transaction. Withholding tax on the voucher is
+  posted at the same time as Dr AP / Cr *Withholding tax payable* (account purpose
+  `WithholdingTaxPayable`, default account 2130) and settles that part of the AP bill, so a full voucher
+  leaves the bill and invoice *Paid*. Hold (with reason) / release and reject
   (with reason) are available until paid.
 - API: `api/procurement/three-way-matches` (`/{id}/decide`), `api/procurement/payment-vouchers`
   (`/{id}/check`, `/authorize`, `/hold`, `/release`, `/reject`, `/pay`).
-- Code: `PayablesService`, `PayableGate`, `PayablesController`, `Schemas/20261221_Payables_Controls.sql`.
+- Code: `PayablesService`, `PayableGate`, `PayablesController`, `Schemas/20261221_Payables_Controls.sql`, `Schemas/20261222_Withholding_Tax_Purpose.sql` (maps 2130 for existing tenants).
 - Tests: `ERP.Tests/Procurement/PayablesTests.cs`.
 
 ## Assumptions to confirm with the client
@@ -159,13 +162,11 @@ the PO unit price.
 | Chemical QC parameters | 7 suggested defaults | Client sheet was blank |
 | Chemical / packaging mix check | Uses item category name and the item's sample material type | Items carry no chemical / packaging flag |
 | PO dispatch | Records the send; does not email | No email integration requested yet |
-| Withholding tax | Recorded on the voucher; only the net is paid, so the withheld amount stays open on the AP bill (voucher shows *Partially Paid*) until a WHT entry is booked | The chart has no withholding-tax-payable account purpose and payment posting doesn't split WHT |
 | Match amounts | PO / GRN / invoice amounts compared at PO price, before tax and freight; freight isn't on the PO | Client form doesn't say how freight is matched |
 | Voucher separation | Preparer, checker and authorizer must be three different people | Client form has three signature roles |
 
 ## Still open
 
-- Booking withholding tax to a WHT payable account (needs a new account purpose and posting).
 - Planning phase: sales forecast, demand forecast, 3-month production plan.
 - Warehouse transfer form fields after QC release.
 - Turning the four settings on for the client's company.

@@ -77,8 +77,12 @@ public sealed class PayablesService : IPayablesService
     private readonly IPaymentService _payments;
     private readonly IPayableGate _gate;
 
-    public PayablesService(ERPDbContext db, ICoreSettingsService settings, IPaymentService payments, IPayableGate gate)
+    private readonly ERP.Application.Finance.IDocumentPostingService? _posting;
+
+    public PayablesService(ERPDbContext db, ICoreSettingsService settings, IPaymentService payments, IPayableGate gate,
+        ERP.Application.Finance.IDocumentPostingService? posting = null)
     {
+        _posting = posting;
         _db = db;
         _settings = settings;
         _payments = payments;
@@ -425,7 +429,21 @@ public sealed class PayablesService : IPayablesService
         }, tenantId, userId);
         if (paymentId == Guid.Empty) throw new ConflictException("The payment couldn't be recorded.");
 
-        var balance = await _db.Bills.AsNoTracking().Where(b => b.Id == billId).Select(b => b.Balance).FirstAsync();
+        // Withholding tax: the supplier is owed less, the tax authority is owed the rest.
+        // Dr AP / Cr Withholding tax payable, and the bill is settled by the same amount.
+        var bill = await _db.Bills.FirstAsync(b => b.Id == billId);
+        var withheld = Math.Min(Math.Round(v.Withholding, 2), Math.Max(0, bill.Balance));
+        if (withheld > 0)
+        {
+            if (_posting != null)
+                await _posting.PostWithholdingAsync(v.Id, v.VoucherNumber, bill.SupplierId != Guid.Empty ? bill.SupplierId : bill.VendorId != Guid.Empty ? bill.VendorId : null,
+                    withheld, (dto.PaymentDate ?? DateTime.UtcNow), v.Currency, tenantId, userId);
+            bill.Balance = Math.Round(bill.Balance - withheld, 2);
+            bill.Status = bill.Balance <= 0 ? "Paid" : "PartiallyPaid";
+            if (bill.Balance <= 0) bill.PaidDate = DateTime.UtcNow;
+            bill.UpdatedAt = DateTime.UtcNow;
+        }
+        var balance = bill.Balance;
         v.PaymentId = paymentId;
         v.PaymentDate = dto.PaymentDate ?? DateTime.UtcNow;
         v.TransactionRef = dto.TransactionRef?.Trim();

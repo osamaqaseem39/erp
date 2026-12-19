@@ -17,6 +17,8 @@ public interface IDocumentPostingService
     Task<Guid> PostInvoiceAsync(Guid invoiceId, Guid tenantId, Guid userId);
     Task<Guid> PostBillAsync(Guid billId, Guid tenantId, Guid userId);
     Task<Guid> PostPaymentAsync(Guid paymentId, Guid tenantId, Guid userId);
+    /// <summary>Withholding tax deducted on a supplier payment: Dr Accounts payable / Cr Withholding tax payable.</summary>
+    Task<Guid> PostWithholdingAsync(Guid voucherId, string voucherNumber, Guid? supplierId, decimal amount, DateTime date, string? currency, Guid tenantId, Guid userId);
     /// <summary>Dr Cost of goods sold / Cr Inventory for stock issued to a customer. A zero cost writes nothing.</summary>
     Task<Guid> PostStockIssueAsync(string sourceTable, Guid sourceId, string number, DateTime date, decimal cost, Guid tenantId, Guid userId);
     /// <summary>
@@ -36,6 +38,7 @@ public class DocumentPostingService : IDocumentPostingService
     public const string Payments = "Payments";
     public const string DispatchAdvices = "DispatchAdvices";
     public const string StockAdjustments = "StockAdjustments";
+    public const string PaymentVouchers = "PaymentVouchers";
 
     private static readonly string[] PostedInvoiceStatuses = ["Posted", "Issued", "Sent", "Paid", "PartiallyPaid", "Overdue"];
     private static readonly string[] PostedPaymentStatuses = ["Completed", "Reconciled"];
@@ -101,6 +104,24 @@ public class DocumentPostingService : IDocumentPostingService
             AccountPurposes.Inventory, tenantId, date, $"Purchases — {bill.BillNumber}"));
 
         return await CreateAsync(tenantId, userId, Bills, id, "Purchase", date, $"Bill {bill.BillNumber}", bill.BillNumber, bill.CurrencyCode, lines);
+    }
+
+    public async Task<Guid> PostWithholdingAsync(Guid voucherId, string voucherNumber, Guid? supplierId, decimal amount, DateTime date, string? currency, Guid tenantId, Guid userId)
+    {
+        var live = await LiveJournalAsync(PaymentVouchers, voucherId, tenantId);
+        if (live != null) return live.Value;
+        amount = Math.Round(amount, 2);
+        if (amount <= 0) throw new ValidationException("There is no withholding tax to post.");
+        date = (date == default ? DateTime.UtcNow : date).Date;
+        var ap = await RequireAsync(AccountPurposes.AccountsPayable, tenantId, date);
+        var wht = await RequireAsync(AccountPurposes.WithholdingTaxPayable, tenantId, date);
+        var who = supplierId ?? Guid.Empty;
+        var lines = new List<Line>
+        {
+            new(ap, amount, 0, $"Withholding tax — {voucherNumber}", who == Guid.Empty ? null : "Suppliers", who == Guid.Empty ? null : who),
+            new(wht, 0, amount, $"Withholding tax — {voucherNumber}"),
+        };
+        return await CreateAsync(tenantId, userId, PaymentVouchers, voucherId, "Payment", date, $"Withholding tax {voucherNumber}", voucherNumber, currency, lines);
     }
 
     public async Task<Guid> PostPaymentAsync(Guid paymentId, Guid tenantId, Guid userId)

@@ -427,6 +427,7 @@ public class AccountingService : IAccountingService
         (AccountPurposes.AccumulatedDepreciation, "1220"),
         (AccountPurposes.AccountsPayable, "2110"),
         (AccountPurposes.OutputTax, "2120"),
+        (AccountPurposes.WithholdingTaxPayable, "2130"),
         (AccountPurposes.RetainedEarnings, "3200"),
         (AccountPurposes.SalesRevenue, "4100"),
         (AccountPurposes.SalesReturns, "4300"),

@@ -72,6 +72,7 @@ See also [DATABASE.md](../DATABASE.md).
 | 2026-12-19 | `dbo.PoDispatches` | Procurement | PO sent to vendor + acknowledgement tracking | **Implemented** (same) |
 | 2026-12-19 | `dbo.PurchaseInvoices` register columns | Procurement | GrnId, FreightAmount, WithholdingTax, PaymentTerms, ReceivedBy, AttachmentRef, Remarks, MatchStatus | **Implemented** (apply `20261221_Payables_Controls.sql`) |
 | 2026-12-19 | `dbo.ThreeWayMatches` + `dbo.ThreeWayMatchLines` | Procurement | PO vs GRN vs supplier invoice check with finance approval | **Implemented** (same) |
+| 2026-12-19 | `dbo.AccountDefaults` row `WithholdingTaxPayable` | Finance | New account purpose → 2130; voucher payment posts Dr AP / Cr WHT payable (source table `PaymentVouchers`) | **Implemented** (apply `20261222_Withholding_Tax_Purpose.sql`) |
 | 2026-12-19 | `dbo.PaymentVouchers` | Procurement / Finance | Supplier payment voucher linked to the match; pays through `dbo.Payments` | **Implemented** (same) |
 
 ### Finance gap set — shapes

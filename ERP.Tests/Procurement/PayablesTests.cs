@@ -174,8 +174,10 @@ public class PayablesTests
         var paid = await w.Svc.PayVoucherAsync(v.Id, new PayVoucherDto { TransactionRef = "CHQ-001" }, Tenant, Ceo);
         Assert.Equal(1000m, w.Payments.Created.Single().Amount);
         Assert.Equal(w.Bill.Id, w.Payments.Created.Single().RelatedBillId);
-        Assert.Equal("Partially Paid", paid.Status); // withholding stays on the bill until booked
-        Assert.Equal("PartiallyPaid", (await w.Db.PurchaseInvoices.AsNoTracking().FirstAsync()).Status);
+        Assert.Equal("Paid", paid.Status); // withholding settles the rest of the bill (Dr AP / Cr WHT payable)
+        Assert.Equal("Paid", (await w.Db.PurchaseInvoices.AsNoTracking().FirstAsync()).Status);
+        var bill = await w.Db.Bills.AsNoTracking().FirstAsync(b => b.Id == w.Bill.Id);
+        Assert.Equal(0m, bill.Balance);
     }
 
     [Fact]

@@ -178,4 +178,21 @@ public class DocumentPostingTests
         Assert.Equal(ok, (await db.Journals.SingleAsync()).EntityReferenceId);
         Assert.Equal(1, (await svc.BackfillAsync(Tenant, User, dryRun: true)).Found);
     }
+
+    [Fact]
+    public async Task Withholding_Posts_Dr_Ap_Cr_WhtPayable_Once()
+    {
+        await using var db = Db();
+        var ap = Acc(db, "2110", "Liability", AccountPurposes.AccountsPayable);
+        var wht = Acc(db, "2130", "Liability", AccountPurposes.WithholdingTaxPayable);
+        var svc = new DocumentPostingService(db);
+        var voucher = Guid.NewGuid();
+
+        var j1 = await svc.PostWithholdingAsync(voucher, "PV-1", Guid.NewGuid(), 50m, Day, "PKR", Tenant, User);
+        Assert.Equal(j1, await svc.PostWithholdingAsync(voucher, "PV-1", null, 50m, Day, "PKR", Tenant, User));
+        var net = await Net(db);
+        Assert.Equal(50, net[ap]);
+        Assert.Equal(-50, net[wht]);
+        await Assert.ThrowsAsync<ValidationException>(() => svc.PostWithholdingAsync(Guid.NewGuid(), "PV-2", null, 0m, Day, "PKR", Tenant, User));
+    }
 }

@@ -21,13 +21,14 @@ public static class AccountPurposes
     public const string DepreciationExpense = "DepreciationExpense";
     public const string AccumulatedDepreciation = "AccumulatedDepreciation";
     public const string StockAdjustment = "StockAdjustment";
+    public const string WithholdingTaxPayable = "WithholdingTaxPayable";
 
     public static readonly IReadOnlyList<string> All =
     [
         Cash, BankClearing, AccountsReceivable, AccountsPayable,
         SalesRevenue, SalesReturns, PurchaseReturns, CostOfGoodsSold, Inventory,
         InputTax, OutputTax, RetainedEarnings, ExchangeGain, ExchangeLoss,
-        DepreciationExpense, AccumulatedDepreciation, StockAdjustment
+        DepreciationExpense, AccumulatedDepreciation, StockAdjustment, WithholdingTaxPayable
     ];
 
     /// <summary>Plain-language label and what each purpose is used for.</summary>
@@ -51,6 +52,7 @@ public static class AccountPurposes
             [DepreciationExpense] = ("Depreciation expense", "Monthly depreciation of fixed assets"),
             [StockAdjustment] = ("Stock adjustments", "Stock written on or off by adjustments (falls back to Cost of goods sold)"),
             [AccumulatedDepreciation] = ("Accumulated depreciation", "Running total of depreciation (contra asset)"),
+            [WithholdingTaxPayable] = ("Withholding tax payable", "Tax withheld from supplier payments, owed to the tax authority"),
         };
 
     /// <summary>A purpose may map to a control account only when the control type matches.</summary>
@@ -64,6 +66,7 @@ public static class AccountPurposes
             [Inventory] = ["Inventory"],
             [InputTax] = ["Tax"],
             [OutputTax] = ["Tax"],
+            [WithholdingTaxPayable] = ["Tax"],
             [AccumulatedDepreciation] = ["FixedAssets"],
         };
 }
