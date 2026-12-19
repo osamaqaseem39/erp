@@ -128,6 +128,11 @@ public class ReviewWorkTaskDto
     /// <summary>Accept or Reopen.</summary>
     public string Decision { get; set; } = "Accept";
     public string? Comments { get; set; }
+    /// <summary>Required to accept: 1 (poor) … 5 (excellent). Feeds the task score.</summary>
+    public int? QualityRating { get; set; }
+    /// <summary>Delay caused by an external dependency: timeliness is not penalized (reason required).</summary>
+    public bool ExcuseDelay { get; set; }
+    public string? ExcuseReason { get; set; }
 }
 
 public class ReassignWorkTaskDto
@@ -139,4 +144,64 @@ public class ReassignWorkTaskDto
 public class AddTaskCommentDto
 {
     public string Text { get; set; } = string.Empty;
+}
+
+public class TaskScoreDto
+{
+    public Guid Id { get; set; }
+    public Guid TaskId { get; set; }
+    public string? TaskNumber { get; set; }
+    public string? TaskTitle { get; set; }
+    public string? Priority { get; set; }
+    public Guid UserId { get; set; }
+    public string? UserName { get; set; }
+    public decimal Score { get; set; }
+    public decimal Timeliness { get; set; }
+    public decimal Quality { get; set; }
+    public decimal FirstPass { get; set; }
+    public int Weight { get; set; }
+    public int QualityRating { get; set; }
+    public int DaysLate { get; set; }
+    public bool DelayExcused { get; set; }
+    public string? ExcuseReason { get; set; }
+    public int Reopens { get; set; }
+    public string Explanation { get; set; } = string.Empty;
+    public DateTime ScoredAt { get; set; }
+    public Guid ScoredByUserId { get; set; }
+    public string? ScoredByName { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public string? RevisionReason { get; set; }
+    public string? DisputeNote { get; set; }
+    public DateTime? DisputedAt { get; set; }
+}
+
+public class ScorecardDto
+{
+    public Guid UserId { get; set; }
+    public string? UserName { get; set; }
+    public DateTime From { get; set; }
+    public DateTime To { get; set; }
+    public int TasksScored { get; set; }
+    /// <summary>Priority-weighted average of task scores (0–100).</summary>
+    public decimal AverageScore { get; set; }
+    public decimal OnTimePercent { get; set; }
+    public decimal AverageQualityRating { get; set; }
+    public int Reopens { get; set; }
+    public int OpenOverdueTasks { get; set; }
+    public string Level { get; set; } = string.Empty;
+    public List<string> Badges { get; set; } = new();
+    public int OpenDisputes { get; set; }
+}
+
+public class DisputeScoreDto
+{
+    public string Note { get; set; } = string.Empty;
+}
+
+public class ReviseScoreDto
+{
+    public int QualityRating { get; set; }
+    public bool ExcuseDelay { get; set; }
+    public string? ExcuseReason { get; set; }
+    public string Reason { get; set; } = string.Empty;
 }

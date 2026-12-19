@@ -141,7 +141,8 @@ public class MeetingTaskTests
         Assert.Equal(1, Notes(w, Ali, "TaskReopened"));
 
         await w.Tasks.SubmitAsync(t.Id, new SubmitWorkTaskDto { CompletionNote = "v2 with leave section" }, Tenant, Ali);
-        t = await w.Tasks.ReviewAsync(t.Id, new ReviewWorkTaskDto { Decision = "Accept" }, Tenant, Manager);
+        await Assert.ThrowsAsync<ValidationException>(() => w.Tasks.ReviewAsync(t.Id, new ReviewWorkTaskDto { Decision = "Accept" }, Tenant, Manager));
+        t = await w.Tasks.ReviewAsync(t.Id, new ReviewWorkTaskDto { Decision = "Accept", QualityRating = 4 }, Tenant, Manager);
         Assert.Equal("Done", t.Status);
         Assert.NotNull(t.CompletedAt);
         Assert.Contains(t.Comments, c => c.Text.Contains("Add leave section"));

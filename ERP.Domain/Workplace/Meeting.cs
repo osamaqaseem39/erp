@@ -61,6 +61,9 @@ public class WorkTask : BaseEntity
     public DateTime? SubmittedAt { get; set; }
     public DateTime? CompletedAt { get; set; }
     public DateTime? OverdueNotifiedAt { get; set; }
+    /// <summary>When the current assignee received the task (reset on reassignment, for fair timeliness).</summary>
+    public DateTime? AssignedAt { get; set; }
+    public int ReopenCount { get; set; }
     public ICollection<WorkTaskComment> Comments { get; set; } = new List<WorkTaskComment>();
 }
 
@@ -70,4 +73,34 @@ public class WorkTaskComment : BaseEntity
     public Guid UserId { get; set; }
     public string Text { get; set; } = string.Empty;
     public WorkTask? Task { get; set; }
+}
+
+/// <summary>
+/// Transparent, auditable score of one verified task (Questech baseline §10 task scoring). Never edited: a revision
+/// supersedes the row and records why.
+/// </summary>
+public class WorkTaskScore : BaseEntity
+{
+    public Guid TaskId { get; set; }
+    public Guid UserId { get; set; }
+    public decimal Timeliness { get; set; }
+    public decimal Quality { get; set; }
+    public decimal FirstPass { get; set; }
+    public decimal Score { get; set; }
+    /// <summary>Priority weight: Low 1, Medium 2, High 3, Critical 4.</summary>
+    public int Weight { get; set; }
+    public int QualityRating { get; set; }
+    public int DaysLate { get; set; }
+    public bool DelayExcused { get; set; }
+    public string? ExcuseReason { get; set; }
+    public int Reopens { get; set; }
+    public string Explanation { get; set; } = string.Empty;
+    public DateTime ScoredAt { get; set; }
+    public Guid ScoredByUserId { get; set; }
+    /// <summary>Current or Superseded.</summary>
+    public string Status { get; set; } = "Current";
+    public string? RevisionReason { get; set; }
+    public Guid? SupersedesId { get; set; }
+    public string? DisputeNote { get; set; }
+    public DateTime? DisputedAt { get; set; }
 }

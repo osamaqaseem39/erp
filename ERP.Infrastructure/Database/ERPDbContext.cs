@@ -87,6 +87,7 @@ public class ERPDbContext : DbContext
     public DbSet<ERP.Domain.Workplace.MeetingActionItem> MeetingActionItems { get; set; }
     public DbSet<ERP.Domain.Workplace.WorkTask> WorkTasks { get; set; }
     public DbSet<ERP.Domain.Workplace.WorkTaskComment> WorkTaskComments { get; set; }
+    public DbSet<ERP.Domain.Workplace.WorkTaskScore> WorkTaskScores { get; set; }
     public DbSet<PromotionRule> PromotionRules { get; set; }
     public DbSet<PromotionRecommendation> PromotionRecommendations { get; set; }
     public DbSet<IncentiveScheme> IncentiveSchemes { get; set; }
@@ -1029,6 +1030,21 @@ public class ERPDbContext : DbContext
             entity.HasMany(e => e.Comments).WithOne(c => c.Task).HasForeignKey(c => c.TaskId).OnDelete(DeleteBehavior.Cascade);
             entity.HasIndex(e => new { e.TenantId, e.AssigneeUserId, e.Status });
             entity.HasIndex(e => new { e.Status, e.DueDate });
+        });
+        modelBuilder.Entity<ERP.Domain.Workplace.WorkTaskScore>(entity =>
+        {
+            entity.ToTable("TaskScores", "WS");
+            entity.HasKey(e => e.Id);
+            foreach (var p in new[] { nameof(ERP.Domain.Workplace.WorkTaskScore.Timeliness), nameof(ERP.Domain.Workplace.WorkTaskScore.Quality),
+                         nameof(ERP.Domain.Workplace.WorkTaskScore.FirstPass), nameof(ERP.Domain.Workplace.WorkTaskScore.Score) })
+                entity.Property(p).HasPrecision(5, 1);
+            entity.Property(e => e.ExcuseReason).HasMaxLength(500);
+            entity.Property(e => e.Explanation).IsRequired().HasMaxLength(1000);
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.RevisionReason).HasMaxLength(500);
+            entity.Property(e => e.DisputeNote).HasMaxLength(1000);
+            entity.HasIndex(e => new { e.TenantId, e.UserId, e.Status, e.ScoredAt });
+            entity.HasIndex(e => e.TaskId);
         });
         modelBuilder.Entity<ERP.Domain.Workplace.WorkTaskComment>(entity =>
         {

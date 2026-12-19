@@ -45,6 +45,7 @@ public class WorkTaskService : IWorkTaskService
             Title = title.Length > 300 ? title[..300] : title, Description = description,
             AssigneeUserId = assignee, AssignedByUserId = assignedBy, ReviewerUserId = reviewer,
             Priority = priority, DueDate = dueDate?.Date, Status = "Open", MeetingId = meetingId, MeetingActionItemId = actionItemId,
+            AssignedAt = DateTime.UtcNow,
             CreatedBy = assignedBy.ToString()
         };
         db.WorkTasks.Add(t);
@@ -161,10 +162,13 @@ public class WorkTaskService : IWorkTaskService
         var decision = (dto.Decision ?? "").Trim();
         if (decision.Equals("Accept", StringComparison.OrdinalIgnoreCase))
         {
+            if (dto.QualityRating is not { } rating) throw new ValidationException("Rate the quality of the work (1–5) to accept it.");
+            var score = TaskScoring.Compute(t, rating, dto.ExcuseDelay, dto.ExcuseReason, userId, DateTime.UtcNow);
+            _db.WorkTaskScores.Add(score);
             t.Status = "Done";
             t.CompletedAt = DateTime.UtcNow;
             Notify.Add(_db, tenantId, t.AssigneeUserId, "TaskAccepted", $"Task accepted: {t.Title}",
-                $"{t.TaskNumber} was reviewed and closed." + (string.IsNullOrWhiteSpace(dto.Comments) ? "" : $" Comments: {dto.Comments.Trim()}"),
+                $"{t.TaskNumber} was reviewed and closed. Score {score.Score:0.0}: {score.Explanation}" + (string.IsNullOrWhiteSpace(dto.Comments) ? "" : $" Comments: {dto.Comments.Trim()}"),
                 Link, "ws.task", t.Id);
         }
         else if (decision.Equals("Reopen", StringComparison.OrdinalIgnoreCase))
@@ -172,6 +176,7 @@ public class WorkTaskService : IWorkTaskService
             if (string.IsNullOrWhiteSpace(dto.Comments)) throw new ValidationException("Say what still needs doing.");
             t.Status = "InProgress";
             t.SubmittedAt = null;
+            t.ReopenCount++;
             Notify.Add(_db, tenantId, t.AssigneeUserId, "TaskReopened", $"Task reopened: {t.Title}",
                 $"{t.TaskNumber} needs more work: {dto.Comments.Trim()}", Link, "ws.task", t.Id);
         }
@@ -193,6 +198,8 @@ public class WorkTaskService : IWorkTaskService
         t.Status = "Open";
         t.StartedAt = null;
         t.OverdueNotifiedAt = null;
+        t.AssignedAt = DateTime.UtcNow;
+        t.ReopenCount = 0; // the new assignee is not charged for earlier reopens
         AddComment(t, userId, "Reassigned" + (string.IsNullOrWhiteSpace(dto.Reason) ? "." : $": {dto.Reason.Trim()}"));
         Notify.Add(_db, tenantId, dto.AssigneeUserId, "TaskAssigned", $"New task: {t.Title}",
             $"{t.TaskNumber} was reassigned to you" + (t.DueDate is { } d ? $", due {d:yyyy-MM-dd}" : "") + ".", Link, "ws.task", t.Id);
