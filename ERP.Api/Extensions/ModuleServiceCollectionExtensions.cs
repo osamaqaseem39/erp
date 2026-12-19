@@ -389,6 +389,10 @@ public static class ModuleServiceCollectionExtensions
             return new ERP.Infrastructure.Storage.LocalEmployeeDocumentStorage(root);
         });
         services.AddScoped<ERP.Application.HRM.ITeamService, ERP.Application.HRM.TeamService>();
+        services.AddScoped<ERP.Application.HRM.IPromotionIncentiveService, ERP.Application.HRM.PromotionIncentiveService>();
+        services.AddScoped<ERP.Application.Core.IApprovalEngine, ERP.Application.Core.ApprovalEngine>();
+        services.AddScoped<ERP.Application.Core.IApprovalCompletionHandler, ERP.Application.HRM.PromotionApprovalHandler>();
+        services.AddScoped<ERP.Application.Core.IApprovalCompletionHandler, ERP.Application.HRM.IncentiveApprovalHandler>();
         return services;
     }
 

@@ -67,6 +67,15 @@ public class ERPDbContext : DbContext
     public DbSet<HRSettings> HRSettings { get; set; }
     public DbSet<EmployeeAdvance> EmployeeAdvances { get; set; }
     public DbSet<Team> Teams { get; set; }
+    public DbSet<ApprovalWorkflow> ApprovalWorkflows { get; set; }
+    public DbSet<ApprovalWorkflowStep> ApprovalWorkflowSteps { get; set; }
+    public DbSet<ApprovalRequest> ApprovalRequests { get; set; }
+    public DbSet<ApprovalAction> ApprovalActions { get; set; }
+    public DbSet<ApprovalDelegation> ApprovalDelegations { get; set; }
+    public DbSet<PromotionRule> PromotionRules { get; set; }
+    public DbSet<PromotionRecommendation> PromotionRecommendations { get; set; }
+    public DbSet<IncentiveScheme> IncentiveSchemes { get; set; }
+    public DbSet<IncentiveStatement> IncentiveStatements { get; set; }
 
     // Finance Entities
     public DbSet<Currency> Currencies { get; set; }
@@ -821,6 +830,118 @@ public class ERPDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(e => e.ManagerEmployeeId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Central approval engine (QAAE, Questech HRMS MoM §5)
+        modelBuilder.Entity<ApprovalWorkflow>(entity =>
+        {
+            entity.ToTable("ApprovalWorkflows", "Core");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.DocumentType).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.AutoApproveMaxAmount).HasPrecision(18, 2);
+            entity.HasIndex(e => new { e.TenantId, e.DocumentType });
+            entity.HasMany(e => e.Steps).WithOne(s => s.ApprovalWorkflow).HasForeignKey(s => s.ApprovalWorkflowId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<ApprovalWorkflowStep>(entity =>
+        {
+            entity.ToTable("ApprovalWorkflowSteps", "Core");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.ApproverType).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.ApproverRole).HasMaxLength(100);
+            entity.Property(e => e.MinAmount).HasPrecision(18, 2);
+        });
+        modelBuilder.Entity<ApprovalRequest>(entity =>
+        {
+            entity.ToTable("ApprovalRequests", "Core");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.DocumentType).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Title).IsRequired().HasMaxLength(300);
+            entity.Property(e => e.Summary).HasMaxLength(2000);
+            entity.Property(e => e.Amount).HasPrecision(18, 2);
+            entity.Property(e => e.StepsJson).IsRequired();
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
+            entity.HasIndex(e => new { e.TenantId, e.Status });
+            entity.HasIndex(e => new { e.TenantId, e.DocumentType, e.DocumentId });
+            entity.HasIndex(e => new { e.TenantId, e.RequestedByUserId });
+            entity.HasMany(e => e.Actions).WithOne(a => a.ApprovalRequest).HasForeignKey(a => a.ApprovalRequestId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<ApprovalAction>(entity =>
+        {
+            entity.ToTable("ApprovalActions", "Core");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.StepName).HasMaxLength(200);
+            entity.Property(e => e.Action).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Comments).HasMaxLength(2000);
+            entity.HasIndex(e => new { e.TenantId, e.ActorUserId });
+        });
+        modelBuilder.Entity<ApprovalDelegation>(entity =>
+        {
+            entity.ToTable("ApprovalDelegations", "Core");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Reason).HasMaxLength(500);
+            entity.HasIndex(e => new { e.TenantId, e.ToUserId });
+        });
+
+        // Promotions & incentives (Questech HRMS MoM §7)
+        modelBuilder.Entity<PromotionRule>(entity =>
+        {
+            entity.ToTable("PromotionRules", "HRM");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.Description).HasMaxLength(1000);
+            entity.Property(e => e.FromJobTitle).HasMaxLength(100);
+            entity.Property(e => e.ToJobTitle).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.ProposedGrade).HasMaxLength(50);
+            entity.Property(e => e.MinPerformanceRating).HasPrecision(5, 2);
+            entity.Property(e => e.SalaryIncreasePercent).HasPrecision(7, 2);
+            entity.HasIndex(e => e.TenantId);
+        });
+        modelBuilder.Entity<PromotionRecommendation>(entity =>
+        {
+            entity.ToTable("PromotionRecommendations", "HRM");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.CurrentJobTitle).HasMaxLength(100);
+            entity.Property(e => e.ProposedJobTitle).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.ProposedGrade).HasMaxLength(50);
+            entity.Property(e => e.CurrentSalary).HasPrecision(18, 2);
+            entity.Property(e => e.ProposedSalary).HasPrecision(18, 2);
+            entity.Property(e => e.LatestRating).HasPrecision(5, 2);
+            entity.Property(e => e.Rationale).IsRequired().HasMaxLength(2000);
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.DecisionNotes).HasMaxLength(1000);
+            entity.HasIndex(e => new { e.TenantId, e.Status });
+            entity.HasOne(e => e.Employee).WithMany().HasForeignKey(e => e.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.PromotionRule).WithMany().HasForeignKey(e => e.PromotionRuleId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<IncentiveScheme>(entity =>
+        {
+            entity.ToTable("IncentiveSchemes", "HRM");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.SchemeType).IsRequired().HasMaxLength(30);
+            entity.Property(e => e.CalculationMethod).IsRequired().HasMaxLength(30);
+            entity.Property(e => e.TargetValue).HasPrecision(18, 2);
+            entity.Property(e => e.Rate).HasPrecision(9, 4);
+            entity.Property(e => e.FixedAmount).HasPrecision(18, 2);
+            entity.Property(e => e.CapAmount).HasPrecision(18, 2);
+            entity.Property(e => e.AutoApproveLimit).HasPrecision(18, 2);
+            entity.HasIndex(e => e.TenantId);
+        });
+        modelBuilder.Entity<IncentiveStatement>(entity =>
+        {
+            entity.ToTable("IncentiveStatements", "HRM");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.TargetValue).HasPrecision(18, 2);
+            entity.Property(e => e.AchievedValue).HasPrecision(18, 2);
+            entity.Property(e => e.AchievementPercent).HasPrecision(9, 2);
+            entity.Property(e => e.Amount).HasPrecision(18, 2);
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Notes).HasMaxLength(1000);
+            entity.HasIndex(e => new { e.TenantId, e.EmployeeId, e.IncentiveSchemeId });
+            entity.HasOne(e => e.Employee).WithMany().HasForeignKey(e => e.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.IncentiveScheme).WithMany().HasForeignKey(e => e.IncentiveSchemeId).OnDelete(DeleteBehavior.Restrict);
         });
 
         // Configure Shift
