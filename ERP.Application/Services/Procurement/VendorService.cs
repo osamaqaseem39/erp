@@ -25,30 +25,8 @@ public class VendorService : IVendorService
     // Additional methods needed by the controller
     public async Task<VendorDto> CreateAsync(CreateVendorDto dto, Guid tenantId, Guid userId)
     {
-        var vendorCreateDto = new CreateVendorDto
-        {
-            VendorCode = dto.VendorCode,
-            VendorName = dto.VendorName,
-            Email = dto.Email,
-            PhoneNumber = dto.PhoneNumber,
-            AddressLine1 = dto.AddressLine1,
-            City = dto.City,
-            State = dto.State,
-            Country = dto.Country,
-            PostalCode = dto.PostalCode,
-            CompanyId = dto.CompanyId,
-            PaymentTerms = dto.PaymentTerms,
-            CreditLimit = dto.CreditLimit,
-            CreditDays = dto.CreditDays,
-            TaxNumber = dto.TaxNumber,
-            TaxType = dto.TaxType,
-            Ntn = dto.Ntn,
-            Strn = dto.Strn,
-            Cnic = dto.Cnic,
-            IsActive = dto.IsActive
-        };
-
-        var vendorId = await AddVendorAsync(vendorCreateDto, tenantId, userId);
+        // Pass the request through whole: a field-by-field copy here used to drop contact person and address line 2.
+        var vendorId = await AddVendorAsync(dto, tenantId, userId);
         return new VendorDto { Id = vendorId };
     }
 
@@ -74,30 +52,7 @@ public class VendorService : IVendorService
 
     public async Task<VendorDto> UpdateAsync(UpdateVendorDto dto, Guid tenantId, Guid userId)
     {
-        var vendorUpdateDto = new UpdateVendorDto
-        {
-            Id = dto.Id,
-            VendorCode = dto.VendorCode,
-            VendorName = dto.VendorName,
-            Email = dto.Email,
-            PhoneNumber = dto.PhoneNumber,
-            AddressLine1 = dto.AddressLine1,
-            City = dto.City,
-            State = dto.State,
-            Country = dto.Country,
-            PostalCode = dto.PostalCode,
-            PaymentTerms = dto.PaymentTerms,
-            CreditLimit = dto.CreditLimit,
-            CreditDays = dto.CreditDays,
-            TaxNumber = dto.TaxNumber,
-            TaxType = dto.TaxType,
-            Ntn = dto.Ntn,
-            Strn = dto.Strn,
-            Cnic = dto.Cnic,
-            IsActive = dto.IsActive
-        };
-
-        await UpdateVendorAsync(vendorUpdateDto, tenantId, userId);
+        await UpdateVendorAsync(dto, tenantId, userId);
         return new VendorDto { Id = dto.Id };
     }
 

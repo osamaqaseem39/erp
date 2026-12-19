@@ -21,6 +21,23 @@ public class VendorApproveSuspendTests
         new(new VendorRepository(db), new VendorBankAccountRepository(db), new VendorMapper());
 
     [Fact]
+    public async Task Create_keeps_optional_fields_and_accepts_blank_address_line2()
+    {
+        await using var db = Db();
+        var created = await Svc(db).CreateAsync(new CreateVendorDto
+        {
+            VendorCode = "V-2", VendorName = "QA Chemicals", ContactPerson = "Sales desk", LocalName = "QA",
+            Email = "qa@example.com", PhoneNumber = "0910000000", AddressLine1 = "Hayatabad", City = "Peshawar",
+            State = "KP", Country = "Pakistan", PostalCode = "25000", PaymentTerms = "Net 30",
+        }, Tenant, User);
+
+        var v = await db.Vendors.SingleAsync(x => x.Id == created.Id);
+        Assert.Equal(string.Empty, v.AddressLine2); // NOT NULL column: blank, not null
+        Assert.Equal("Sales desk", v.ContactPerson);
+        Assert.Equal("QA", v.LocalName);
+    }
+
+    [Fact]
     public async Task Suspend_Then_Approve_TogglesIsActive()
     {
         await using var db = Db();
