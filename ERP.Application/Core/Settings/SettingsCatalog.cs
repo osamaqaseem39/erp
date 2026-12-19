@@ -81,6 +81,7 @@ public static class SettingsCatalog
     public const string IncomingQcGateKey = "procurement.incomingQcGate";
     public const string VendorApprovalGateKey = "procurement.vendorApprovalGate";
     public const string PoControlsKey = "procurement.poControls";
+    public const string MatchBeforePaymentKey = "procurement.matchBeforePayment";
     public const string AllowUnpostKey = "sales.allowUnpost";
     public const string EnforceBudgetKey = "finance.enforceBudget";
     public const string RequireOpenPeriodKey = "finance.requireOpenPeriod";
@@ -175,6 +176,8 @@ public static class SettingsCatalog
             "When true, a purchase order can only be approved if its vendor has an approved evaluation and an approved sample for every item."),
         new(PoControlsKey, Procurement, "PO approval hierarchy & controls", SettingType.Boolean, "false",
             "When true, a purchase order is issued only through the 6-step approval hierarchy, and submission needs a PO type, a single material category (chemical or packaging) and a delivery schedule covering the ordered quantity."),
+        new(MatchBeforePaymentKey, Procurement, "3-way match before payment", SettingType.Boolean, "false",
+            "When true, a bill raised from a supplier invoice can only be paid through an authorized payment voucher, and a voucher needs a finance-approved 3-way match (PO vs GRN vs invoice)."),
         new(IncomingQcGateKey, Procurement, "Quarantine & QC before GRN", SettingType.Boolean, "false",
             "When true, a GRN can only be posted if it was raised by QA release of a quarantined lot (gate pass -> quarantine -> QC -> release)."),
         new(AllowUnpostKey, Sales, "Allow sales invoice unpost", SettingType.Boolean, "false",

@@ -15,9 +15,13 @@ public class PaymentService : IPaymentService
     private readonly IDocumentPostingService? _posting;
     private readonly ERP.Infrastructure.Numbering.IDocumentNumberService? _numbers;
 
+    private readonly ERP.Application.Procurement.IPayableGate? _payableGate;
+
     public PaymentService(IPaymentRepository repository, IInvoiceRepository invoiceRepository, ERPDbContext? db = null, IDocumentPostingService? posting = null,
-        ERP.Infrastructure.Numbering.IDocumentNumberService? numbers = null)
+        ERP.Infrastructure.Numbering.IDocumentNumberService? numbers = null,
+        ERP.Application.Procurement.IPayableGate? payableGate = null)
     {
+        _payableGate = payableGate;
         _numbers = numbers;
         _repository = repository;
         _invoiceRepository = invoiceRepository;
@@ -254,6 +258,8 @@ public class PaymentService : IPaymentService
         var bill = await _invoiceRepository.GetBillByIdAsync(billId, tenantId)
             ?? throw ValidationException.ForField("relatedBillId", "The selected bill wasn't found.");
         EnsurePayable(bill.BillNumber, "bill", bill.Status, bill.Balance, dto.Amount, "relatedBillId");
+        // Client control: supplier-invoice bills are paid through an authorized voucher (procurement.matchBeforePayment).
+        if (_payableGate != null) await _payableGate.EnsureBillMayBePaidAsync(billId, bill.SourcePurchaseInvoiceId, bill.BillNumber);
 
         var apply = dto.Amount;
         var ok = await _invoiceRepository.ApplyPaymentToBillAsync(billId, apply, tenantId);

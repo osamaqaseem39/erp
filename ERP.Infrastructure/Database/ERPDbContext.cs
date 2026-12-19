@@ -201,6 +201,9 @@ public class ERPDbContext : DbContext
     public DbSet<PurchaseOrderSchedule> PurchaseOrderSchedules { get; set; }
     public DbSet<PoConversion> PoConversions { get; set; }
     public DbSet<PoDispatch> PoDispatches { get; set; }
+    public DbSet<ThreeWayMatch> ThreeWayMatches { get; set; }
+    public DbSet<ThreeWayMatchLine> ThreeWayMatchLines { get; set; }
+    public DbSet<PaymentVoucher> PaymentVouchers { get; set; }
     public DbSet<InwardGatePass> InwardGatePasses { get; set; }
     public DbSet<InwardGatePassLine> InwardGatePassLines { get; set; }
     public DbSet<QuarantineReceipt> QuarantineReceipts { get; set; }
@@ -1565,6 +1568,28 @@ public class ERPDbContext : DbContext
             entity.Property(e => e.SourceValue).HasPrecision(18, 2);
         });
         modelBuilder.Entity<PoDispatch>().ToTable("PoDispatches");
+        modelBuilder.Entity<ThreeWayMatch>(entity =>
+        {
+            entity.ToTable("ThreeWayMatches");
+            foreach (var p in new[] { "PoAmount", "GrnAcceptedValue", "InvoiceAmount", "PoVariance", "GrnVariance" })
+                entity.Property(p).HasPrecision(18, 2);
+            entity.Property(e => e.TolerancePercent).HasPrecision(9, 2);
+            entity.HasMany(e => e.Lines).WithOne(l => l.Match).HasForeignKey(l => l.MatchId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<ThreeWayMatchLine>(entity =>
+        {
+            entity.ToTable("ThreeWayMatchLines");
+            foreach (var p in new[] { "PoQty", "GrnQty", "InvoiceQty", "PoPrice", "InvoicePrice" })
+                entity.Property(p).HasPrecision(18, 4);
+        });
+        modelBuilder.Entity<PaymentVoucher>(entity =>
+        {
+            entity.ToTable("PaymentVouchers");
+            foreach (var p in new[] { "InvoiceTotal", "ApprovedPayable", "AdvancePaid", "Withholding", "NetPayment" })
+                entity.Property(p).HasPrecision(18, 2);
+        });
+        modelBuilder.Entity<PurchaseInvoice>().Property(e => e.FreightAmount).HasPrecision(18, 2);
+        modelBuilder.Entity<PurchaseInvoice>().Property(e => e.WithholdingTax).HasPrecision(18, 2);
         modelBuilder.Entity<InwardGatePass>(entity =>
         {
             entity.ToTable("InwardGatePasses");

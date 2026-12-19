@@ -11,7 +11,7 @@ rules are enforced, and what is still open.
 - Built in the core ERP, not a fork. Any tenant can use the screens.
 - The strict client gates sit behind **per-company settings, default off**, so other tenants keep
   today's behaviour.
-- Delivered in phases: Receiving & QC → Vendor selection → PO controls → (Finance) → (Planning).
+- Delivered in phases: Receiving & QC → Vendor selection → PO controls → Payables (finance) → (Planning).
 
 ## Control principles from the flowchart
 
@@ -20,9 +20,9 @@ rules are enforced, and what is still open.
 | No PO before vendor and sample approval | `PurchaseOrderService.ApproveAsync` and the last approval level → `VendorSelectionService.EnsurePoMayIssueAsync` | `procurement.vendorApprovalGate` |
 | PO issued only through the approval hierarchy | `PoControlService.EnsureDirectApproveAllowedAsync`; final level issues the PO | `procurement.poControls` |
 | No stock release before QC disposition and GRN | `GoodsReceiptNoteService.ApproveAsync` → `ReceivingQcService.EnsureGrnMayPostAsync` | `procurement.incomingQcGate` |
-| No payment before 3-way match | Existing match check on purchase invoices only; no HOLD register or linked voucher yet | `procurement.threeWayMatch` (existing) |
+| No payment before 3-way match | `PayablesService` vouchers need a finance-approved match; `PaymentService.ApplyPaymentToBillAsync` → `PayableGate` refuses paying a supplier-invoice bill outside a voucher | `procurement.matchBeforePayment` |
 
-All three new settings are in Settings → Procurement and default to `false`.
+All four new settings are in Settings → Procurement and default to `false`. The older `procurement.threeWayMatch` (block purchase invoice approval on variance) still exists separately.
 
 ## Form-by-form map
 
@@ -57,9 +57,9 @@ All three new settings are in Settings → Procurement and default to `false`.
 | 27 | QA QC Packaging | Receiving & QC → Incoming inspections | Phase 1 |
 | 28 | Warehouse Transfer | Existing stock transfer / GRN putaway | Partly covered (client form fields not mirrored) |
 | 29 | Goods Receipt Note (GRN) | Purchasing → Goods receipts (raised by QA release) | Existing + Phase 1 link |
-| 30 | Supplier Invoice | Purchasing → Purchase invoices | Existing |
-| — | 3-Way Matching | — | Not built as a register with HOLD (finance phase) |
-| — | Accounts Payment | Existing payments, not linked to a match | Not built (finance phase) |
+| 30 | Supplier Invoice | Purchasing → Purchase invoices (register fields + status) | Existing + Phase 4 |
+| 31 | 3-Way Matching | Payables → 3-way matches | Phase 4 |
+| 32 | Accounts Payment | Payables → Payment vouchers | Phase 4 |
 
 Dropdown values (PO types, schedule types, delivery types, confirmations, dispatch methods,
 acknowledgements, approval roles) are copied from the workbook's data validations.
@@ -121,6 +121,34 @@ the PO unit price.
 - Code: `PoControlService`, `PoControlsController`, `Schemas/20261220_PO_Controls.sql`.
 - Tests: `ERP.Tests/Procurement/PoControlTests.cs`; frontend `src/__tests__/poControls.test.ts`.
 
+## Phase 4 — Payables (supplier invoice register, 3-way match, payment voucher)
+
+- **Supplier invoice register**: purchase invoices gain GRN link, freight / other, withholding tax,
+  payment terms, received by, attachment ref and remarks. Freight is added to the invoice total (and the
+  AP bill); withholding is deducted at payment (`NetPayable` = total − withholding). The register status
+  shown is derived: Received → Under Verification / On Hold → Matched / Mismatch → Approved for Payment
+  → Partially Paid / Paid (or Cancelled).
+- **3-way match** (run per supplier invoice; needs a linked PO): compares invoice lines with the PO and
+  with posted GRNs (or the one GRN linked on the invoice), using the existing tolerance setting
+  `procurement.threeWayMatchTolerancePercent` (default 2%). Qty passes when the invoiced qty is not
+  above the received qty or the ordered qty (partial invoices pass); price passes within tolerance of the
+  PO price; tax passes within tolerance of the PO tax for the invoiced qty (Not Applicable when both are
+  zero). Documents complete is entered by the checker. All pass → **MATCHED**, otherwise **HOLD** with the
+  exceptions listed. Amounts are at PO price, before tax and freight. Finance approval by someone other
+  than the checker: Approved / Rejected / Returned for Clarification; approving a HOLD needs a resolution.
+  Re-running supersedes earlier unapproved matches; an approved match can't be re-run.
+- **Payment voucher**: only for an approved invoice with an open AP bill; one open voucher per invoice.
+  Approved payable defaults to the bill balance, withholding to the invoice's; net = payable − advance −
+  withholding. With `procurement.matchBeforePayment` on, a voucher waits in *Pending Match* until the
+  match is approved. Prepared → checked (not the preparer) → authorized (neither preparer nor checker)
+  → paid. Paying creates a completed supplier payment of the **net** amount through the existing payments
+  engine (posts Dr AP / Cr bank or cash), in the same transaction. Hold (with reason) / release and reject
+  (with reason) are available until paid.
+- API: `api/procurement/three-way-matches` (`/{id}/decide`), `api/procurement/payment-vouchers`
+  (`/{id}/check`, `/authorize`, `/hold`, `/release`, `/reject`, `/pay`).
+- Code: `PayablesService`, `PayableGate`, `PayablesController`, `Schemas/20261221_Payables_Controls.sql`.
+- Tests: `ERP.Tests/Procurement/PayablesTests.cs`.
+
 ## Assumptions to confirm with the client
 
 | Item | What we did | Why |
@@ -131,10 +159,13 @@ the PO unit price.
 | Chemical QC parameters | 7 suggested defaults | Client sheet was blank |
 | Chemical / packaging mix check | Uses item category name and the item's sample material type | Items carry no chemical / packaging flag |
 | PO dispatch | Records the send; does not email | No email integration requested yet |
+| Withholding tax | Recorded on the voucher; only the net is paid, so the withheld amount stays open on the AP bill (voucher shows *Partially Paid*) until a WHT entry is booked | The chart has no withholding-tax-payable account purpose and payment posting doesn't split WHT |
+| Match amounts | PO / GRN / invoice amounts compared at PO price, before tax and freight; freight isn't on the PO | Client form doesn't say how freight is matched |
+| Voucher separation | Preparer, checker and authorizer must be three different people | Client form has three signature roles |
 
 ## Still open
 
-- Finance phase: 3-way match register with HOLD, payment voucher linked to the match.
+- Booking withholding tax to a WHT payable account (needs a new account purpose and posting).
 - Planning phase: sales forecast, demand forecast, 3-month production plan.
 - Warehouse transfer form fields after QC release.
-- Turning the three settings on for the client's company.
+- Turning the four settings on for the client's company.

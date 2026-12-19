@@ -48,7 +48,7 @@ Status values: `TODO` · `IN_PROGRESS` · `DONE` · `BLOCKED` · `N/A`
 | Client audit P1: receiving & incoming QC | DONE 2026-12-19 | `2f8f7d2`…`1d458d7` / `aa7af0c` | `ReceivingQcTests` (7); backend 738/738; live tables + 401 on endpoints | [CLIENT_AUDIT_PROCUREMENT.md](../modules/CLIENT_AUDIT_PROCUREMENT.md) |
 | Client audit P2: vendor selection | DONE 2026-12-19 | `49367dc` / `50ecf98` | `VendorSelectionTests` (5); backend 743/743; frontend 56/56 | Score bands and evaluated cost are assumptions |
 | Client audit P3: PO controls | DONE 2026-12-19 | `61d18ad` (live as merge `7d4ce40`) / `eb5fc94` (live as `33003ed`) | `PoControlTests` (7); backend 762/762; frontend 59/59 | Approval separation and no-email dispatch to confirm |
-| Client audit P4: finance (3-way match register, payment voucher) | TODO | | | Waiting for go-ahead |
+| Client audit P4: payables (invoice register, 3-way match, payment voucher) | DONE 2026-12-19 | *(this commit)* | `PayablesTests` (7); backend 769/769 | Withholding not posted to GL (open); voucher pays net |
 | Client audit P5: planning (forecasts, production plan) | TODO | | | Waiting for go-ahead |
 
 Not verified end to end while logged in on live (no credentials used).
@@ -80,6 +80,7 @@ Not verified end to end while logged in on live (no credentials used).
 - `procurement.incomingQcGate` on → GRN not from QA release must not approve (`ReceivingQcTests`)
 - `procurement.vendorApprovalGate` on → PO without approved scorecard + sample must not issue (`VendorSelectionTests`)
 - `procurement.poControls` on → plain PO approve refused; hierarchy in order, creator not on levels 2–6 (`PoControlTests`)
+- `procurement.matchBeforePayment` on → supplier-invoice bill paid outside a voucher refused; voucher waits for approved match (`PayablesTests`)
 
 _Add a probe for every security or integrity fix as WPs land._
 

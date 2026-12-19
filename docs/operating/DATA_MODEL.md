@@ -70,6 +70,9 @@ See also [DATABASE.md](../DATABASE.md).
 | 2026-12-19 | `dbo.PurchaseOrderSchedules` | Procurement | PO delivery schedule lines, capped at ordered qty | **Implemented** (same) |
 | 2026-12-19 | `dbo.PoConversions` | Procurement | Log of PR / selected quotation → PO conversions (Converted / Blocked + reason) | **Implemented** (same) |
 | 2026-12-19 | `dbo.PoDispatches` | Procurement | PO sent to vendor + acknowledgement tracking | **Implemented** (same) |
+| 2026-12-19 | `dbo.PurchaseInvoices` register columns | Procurement | GrnId, FreightAmount, WithholdingTax, PaymentTerms, ReceivedBy, AttachmentRef, Remarks, MatchStatus | **Implemented** (apply `20261221_Payables_Controls.sql`) |
+| 2026-12-19 | `dbo.ThreeWayMatches` + `dbo.ThreeWayMatchLines` | Procurement | PO vs GRN vs supplier invoice check with finance approval | **Implemented** (same) |
+| 2026-12-19 | `dbo.PaymentVouchers` | Procurement / Finance | Supplier payment voucher linked to the match; pays through `dbo.Payments` | **Implemented** (same) |
 
 ### Finance gap set — shapes
 
@@ -152,7 +155,7 @@ See also [DATABASE.md](../DATABASE.md).
 
 ### Client audit — procurement controls
 
-Shapes follow the BaseEntity standard (Id, TenantId, CreatedAt/UpdatedAt, CreatedBy/UpdatedBy, IsActive). Quantities `decimal(18,4)`, money `decimal(18,4)` (conversion value `18,2`), scores `decimal(9,2)`. Business numbers come from `DocumentNumberService` with fiscal-year reset: GP (gate pass), QR (quarantine), QCI (inspection), SMP (sample), VE (evaluation), CNV (conversion), DSP (dispatch). No FKs to PO/vendor tables (matching the existing procurement SQL style); lookups index on `(TenantId, parent id)`. Rules and form mapping: [CLIENT_AUDIT_PROCUREMENT.md](../modules/CLIENT_AUDIT_PROCUREMENT.md).
+Shapes follow the BaseEntity standard (Id, TenantId, CreatedAt/UpdatedAt, CreatedBy/UpdatedBy, IsActive). Quantities `decimal(18,4)`, money `decimal(18,4)` (conversion value `18,2`), scores `decimal(9,2)`. Business numbers come from `DocumentNumberService` with fiscal-year reset: GP (gate pass), QR (quarantine), QCI (inspection), SMP (sample), VE (evaluation), CNV (conversion), DSP (dispatch), 3WM (3-way match), PV (payment voucher). No FKs to PO/vendor tables (matching the existing procurement SQL style); lookups index on `(TenantId, parent id)`. Rules and form mapping: [CLIENT_AUDIT_PROCUREMENT.md](../modules/CLIENT_AUDIT_PROCUREMENT.md).
 
 | Table | Key columns | Lifecycle |
 |-------|-------------|-----------|
@@ -166,6 +169,8 @@ Shapes follow the BaseEntity standard (Id, TenantId, CreatedAt/UpdatedAt, Create
 | `PurchaseOrderSchedules` | PurchaseOrderId, LineNo, ItemId, ScheduledQty, ReceivedQty | status derived; Cancelled by user |
 | `PoConversions` | SourceType, SourceId, PurchaseOrderId, Status, ExceptionReason | insert-only log |
 | `PoDispatches` | PurchaseOrderId, SendMethod, Acknowledgement, Status | Draft → Sent → Acknowledged / Follow-up Required |
+| `ThreeWayMatches` / lines | PurchaseInvoiceId, PurchaseOrderId, amounts + variances, Qty/Price/Tax/Documents match, Result; line qtys and prices | Result MATCHED / HOLD; FinanceApproval Pending → Approved / Rejected / Returned for Clarification; Superseded on re-run |
+| `PaymentVouchers` | PurchaseInvoiceId, BillId, MatchId, ApprovedPayable, AdvancePaid, Withholding, NetPayment, PaymentId | Pending Match → Pending Approval → (checked) → Approved for Payment → Paid / Partially Paid; On Hold; Rejected |
 
 ### Customer depth — Finance / MFG / Projects / HRM
 

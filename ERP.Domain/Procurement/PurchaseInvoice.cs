@@ -15,6 +15,17 @@ public class PurchaseInvoice : BaseEntity
     public decimal TaxAmount { get; set; } = 0;
     public decimal NetPayable { get; set; }
     public string Status { get; set; } = "Pending"; // Pending, Paid, PartiallyPaid, Cancelled
+
+    // Supplier invoice register (client audit)
+    public Guid? GrnId { get; set; }
+    public decimal FreightAmount { get; set; }
+    public decimal WithholdingTax { get; set; }
+    public string? PaymentTerms { get; set; }
+    public string? ReceivedBy { get; set; }
+    public string? AttachmentRef { get; set; }
+    public string? Remarks { get; set; }
+    /// <summary>null | Under Verification | On Hold | Matched | Mismatch — set by the 3-way match.</summary>
+    public string? MatchStatus { get; set; }
     
     // Navigation properties
     public virtual Core.Company Company { get; set; } = null!;

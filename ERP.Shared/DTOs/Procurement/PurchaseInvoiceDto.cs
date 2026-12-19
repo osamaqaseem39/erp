@@ -25,6 +25,15 @@ public class PurchaseInvoiceDto : BaseDto
     public string Status { get; set; } = "Draft";
     public string? Notes { get; set; }
     public string? Terms { get; set; }
+    public Guid? GrnId { get; set; }
+    public decimal? FreightAmount { get; set; }
+    public decimal? WithholdingTax { get; set; }
+    public string? PaymentTerms { get; set; }
+    public string? ReceivedBy { get; set; }
+    public string? AttachmentRef { get; set; }
+    public string? MatchStatus { get; set; }
+    /// <summary>Client register status: Received, Under Verification, Matched, Mismatch, On Hold, Approved for Payment, Paid, Partially Paid, Cancelled.</summary>
+    public string? RegisterStatus { get; set; }
     public string? Currency { get; set; } = "USD";
     public List<PurchaseInvoiceDetailDto>? Details { get; set; }
     public List<PurchaseInvoiceDetailDto>? InvoiceDetails { get; set; }
@@ -46,6 +55,12 @@ public class CreatePurchaseInvoiceDto : CreateDto
     public string? Status { get; set; } = "Pending";
     public string? Notes { get; set; }
     public string? Terms { get; set; }
+    public Guid? GrnId { get; set; }
+    public decimal? FreightAmount { get; set; }
+    public decimal? WithholdingTax { get; set; }
+    public string? PaymentTerms { get; set; }
+    public string? ReceivedBy { get; set; }
+    public string? AttachmentRef { get; set; }
     public List<CreatePurchaseInvoiceDetailDto> Details { get; set; } = new();
 }
 
@@ -67,6 +82,12 @@ public class UpdatePurchaseInvoiceDto : UpdateDto
     public string? Status { get; set; }
     public string? Notes { get; set; }
     public string? Terms { get; set; }
+    public Guid? GrnId { get; set; }
+    public decimal? FreightAmount { get; set; }
+    public decimal? WithholdingTax { get; set; }
+    public string? PaymentTerms { get; set; }
+    public string? ReceivedBy { get; set; }
+    public string? AttachmentRef { get; set; }
     public List<CreatePurchaseInvoiceDetailDto> Details { get; set; } = new();
 }
 

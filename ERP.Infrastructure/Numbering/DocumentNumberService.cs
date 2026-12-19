@@ -28,6 +28,8 @@ public static class SequenceCatalog
         new("procurement.vendorEvaluation", "Vendor evaluations", "VE", 5, ResetPolicies.FiscalYear),
         new("procurement.poConversion", "PR / quotation to PO conversions", "CNV", 5, ResetPolicies.FiscalYear),
         new("procurement.poDispatch", "PO dispatches to vendors", "DSP", 5, ResetPolicies.FiscalYear),
+        new("procurement.threeWayMatch", "3-way matches", "3WM", 5, ResetPolicies.FiscalYear),
+        new("finance.paymentVoucher", "Supplier payment vouchers", "PV", 5, ResetPolicies.FiscalYear),
         new("procurement.gatePass", "Inward gate passes", "GP", 5, ResetPolicies.FiscalYear),
         new("procurement.quarantine", "Quarantine receipts", "QR", 5, ResetPolicies.FiscalYear),
         new("procurement.incomingInspection", "Incoming QC inspections", "QCI", 5, ResetPolicies.FiscalYear),

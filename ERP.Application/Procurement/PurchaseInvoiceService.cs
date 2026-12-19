@@ -18,7 +18,8 @@ public class PurchaseInvoiceService : IPurchaseInvoiceService
         {
             ["Draft"] = new[] { "Approved", "Cancelled" },
             ["Pending"] = new[] { "Approved", "Cancelled" },
-            ["Approved"] = new[] { "Paid", "Cancelled" },
+            ["Approved"] = new[] { "Paid", "PartiallyPaid", "Cancelled" },
+            ["PartiallyPaid"] = new[] { "Paid" },
         };
 
     private readonly IPurchaseInvoiceRepository _repository;
@@ -75,6 +76,7 @@ public class PurchaseInvoiceService : IPurchaseInvoiceService
             CreatedBy = userId.ToString(),
             CreatedAt = DateTime.UtcNow
         };
+        ApplyRegisterFields(entity, dto.GrnId, dto.FreightAmount, dto.WithholdingTax, dto.PaymentTerms, dto.ReceivedBy, dto.AttachmentRef, dto.Notes);
         ApplyLineTotals(entity, dto.Details);
         var id = await _repository.CreateAsync(entity);
         await SaveDetailsAsync(id, tenantId, userId, dto.Details);
@@ -97,6 +99,7 @@ public class PurchaseInvoiceService : IPurchaseInvoiceService
         // ERP-FIX-5: status only via approve/reject
         entity.UpdatedBy = userId.ToString();
         entity.UpdatedAt = DateTime.UtcNow;
+        ApplyRegisterFields(entity, dto.GrnId, dto.FreightAmount, dto.WithholdingTax, dto.PaymentTerms, dto.ReceivedBy, dto.AttachmentRef, dto.Notes);
 
         ApplyLineTotals(entity, dto.Details);
         await _detailRepository.DeleteByInvoiceIdAsync(entity.Id, tenantId);
@@ -235,7 +238,11 @@ public class PurchaseInvoiceService : IPurchaseInvoiceService
     private static void ApplyLineTotals(PurchaseInvoice entity, IEnumerable<CreatePurchaseInvoiceDetailDto> details)
     {
         var list = details.ToList();
-        if (list.Count == 0) return;
+        if (list.Count == 0)
+        {
+            entity.NetPayable = Math.Round(entity.TotalAmount - entity.WithholdingTax, 2);
+            return;
+        }
 
         decimal tax = 0, net = 0;
         foreach (var line in list)
@@ -248,8 +255,30 @@ public class PurchaseInvoiceService : IPurchaseInvoiceService
         }
 
         entity.TaxAmount = Math.Round(tax, 2);
-        entity.TotalAmount = Math.Round(net, 2);
-        entity.NetPayable = entity.TotalAmount;
+        // Freight / other charges are part of the payable; withholding is deducted at payment.
+        entity.TotalAmount = Math.Round(net + entity.FreightAmount, 2);
+        entity.NetPayable = Math.Round(entity.TotalAmount - entity.WithholdingTax, 2);
+    }
+
+    private static void ApplyRegisterFields(PurchaseInvoice e, Guid? grnId, decimal? freight, decimal? withholding,
+        string? paymentTerms, string? receivedBy, string? attachmentRef, string? remarks)
+    {
+        if (grnId.HasValue) e.GrnId = grnId == Guid.Empty ? null : grnId;
+        if (freight.HasValue)
+        {
+            if (freight < 0) throw ValidationException.ForField("freightAmount", "Freight can't be negative.");
+            e.FreightAmount = Math.Round(freight.Value, 2);
+        }
+        if (withholding.HasValue)
+        {
+            if (withholding < 0) throw ValidationException.ForField("withholdingTax", "Withholding tax can't be negative.");
+            e.WithholdingTax = Math.Round(withholding.Value, 2);
+        }
+        static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+        if (paymentTerms != null) e.PaymentTerms = Clean(paymentTerms);
+        if (receivedBy != null) e.ReceivedBy = Clean(receivedBy);
+        if (attachmentRef != null) e.AttachmentRef = Clean(attachmentRef);
+        if (remarks != null) e.Remarks = Clean(remarks);
     }
 
     private async Task EnforceThreeWayMatchAsync(PurchaseInvoice entity, Guid tenantId)
@@ -325,7 +354,8 @@ public class PurchaseInvoiceService : IPurchaseInvoiceService
     private static bool IsImmutable(string status) =>
         string.Equals(status, "Paid", StringComparison.OrdinalIgnoreCase)
         || string.Equals(status, "Cancelled", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(status, "Approved", StringComparison.OrdinalIgnoreCase);
+        || string.Equals(status, "Approved", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(status, "PartiallyPaid", StringComparison.OrdinalIgnoreCase);
 
     private static PurchaseInvoiceDto MapToDto(PurchaseInvoice entity, bool includeDetails)
     {
@@ -366,6 +396,15 @@ public class PurchaseInvoiceService : IPurchaseInvoiceService
             NetPayable = entity.NetPayable,
             BalanceAmount = entity.NetPayable,
             Status = entity.Status,
+            Notes = entity.Remarks,
+            GrnId = entity.GrnId,
+            FreightAmount = entity.FreightAmount,
+            WithholdingTax = entity.WithholdingTax,
+            PaymentTerms = entity.PaymentTerms,
+            ReceivedBy = entity.ReceivedBy,
+            AttachmentRef = entity.AttachmentRef,
+            MatchStatus = entity.MatchStatus,
+            RegisterStatus = PayablesService.RegisterStatusOf(entity.Status, entity.MatchStatus),
             CreatedAt = entity.CreatedAt,
             UpdatedAt = entity.UpdatedAt,
             CreatedBy = entity.CreatedBy,
