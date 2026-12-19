@@ -1,45 +1,42 @@
-using ERP.Shared.DTOs;
-
 namespace ERP.Shared.DTOs.HRM;
 
-public class EmployeeDocumentDto : BaseDto
+public class EmployeeDocumentDto
 {
+    public Guid Id { get; set; }
     public Guid EmployeeId { get; set; }
     public string? EmployeeName { get; set; }
+    public string DocumentType { get; set; } = string.Empty;
     public string DocumentName { get; set; } = string.Empty;
-    public string DocumentType { get; set; } = string.Empty; // ID, Passport, Contract, Certificate, etc.
-    public string FileName { get; set; } = string.Empty;
-    public string FilePath { get; set; } = string.Empty;
-    public string FileType { get; set; } = string.Empty;
+    public string? DocumentNumber { get; set; }
+    public bool HasFile { get; set; }
+    public string? OriginalFileName { get; set; }
+    public string? ContentType { get; set; }
     public long FileSize { get; set; }
+    public DateTime UploadedAt { get; set; }
+    public DateTime? IssueDate { get; set; }
     public DateTime? ExpiryDate { get; set; }
-    public string Status { get; set; } = "Active";
+    public bool IsSensitive { get; set; }
     public string? Notes { get; set; }
+    /// <summary>Valid, ExpiringSoon, Expired or NoExpiry.</summary>
+    public string ExpiryStatus { get; set; } = "NoExpiry";
+    public int? DaysToExpiry { get; set; }
 }
 
-public class CreateEmployeeDocumentDto : CreateDto
+public class SaveEmployeeDocumentDto
 {
     public Guid EmployeeId { get; set; }
-    public string DocumentName { get; set; } = string.Empty;
     public string DocumentType { get; set; } = string.Empty;
-    public string FileName { get; set; } = string.Empty;
-    public string FilePath { get; set; } = string.Empty;
-    public string FileType { get; set; } = string.Empty;
-    public long? FileSize { get; set; }
+    public string DocumentName { get; set; } = string.Empty;
+    public string? DocumentNumber { get; set; }
+    public DateTime? IssueDate { get; set; }
     public DateTime? ExpiryDate { get; set; }
-    public string? Status { get; set; } = "Active";
+    public bool IsSensitive { get; set; }
     public string? Notes { get; set; }
 }
 
-public class UpdateEmployeeDocumentDto : UpdateDto
+public class EmployeeDocumentFile
 {
-    public string? DocumentName { get; set; }
-    public string? DocumentType { get; set; }
-    public string? FileName { get; set; }
-    public string? FilePath { get; set; }
-    public string? FileType { get; set; }
-    public long? FileSize { get; set; }
-    public DateTime? ExpiryDate { get; set; }
-    public string? Status { get; set; }
-    public string? Notes { get; set; }
+    public byte[] Content { get; set; } = Array.Empty<byte>();
+    public string FileName { get; set; } = "document";
+    public string ContentType { get; set; } = "application/octet-stream";
 }
