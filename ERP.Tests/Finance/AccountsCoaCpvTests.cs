@@ -18,6 +18,23 @@ public class AccountsCoaCpvTests
     private static AccountingService Svc(ERPDbContext db) =>
         new(new ApplicationJournalRepositoryAdapter(db), new ApplicationChartOfAccountRepositoryAdapter(db));
 
+    [Theory]
+    [InlineData("CASH")]
+    [InlineData("11-20")]
+    [InlineData("1120A")]
+    public async Task CoA_code_must_be_digits_only(string code)
+    {
+        await using var db = Db();
+        var svc = Svc(db);
+        var ex = await Assert.ThrowsAsync<ERP.Shared.Exceptions.ValidationException>(() => svc.AddChartOfAccountAsync(
+            new CreateChartOfAccountDto { AccountCode = code, AccountName = "Cash", AccountType = "Asset" }, Tenant, Creator));
+        Assert.Contains("digits only", ex.Message);
+
+        var id = await svc.AddChartOfAccountAsync(new CreateChartOfAccountDto { AccountCode = "1110", AccountName = "Cash", AccountType = "Asset" }, Tenant, Creator);
+        await Assert.ThrowsAsync<ERP.Shared.Exceptions.ValidationException>(() => svc.UpdateChartOfAccountAsync(
+            new UpdateChartOfAccountDto { Id = id, AccountCode = code, AccountName = "Cash", AccountType = "Asset" }, Tenant, Creator));
+    }
+
     [Fact]
     public async Task CoA_Levels_Computed_And_Filtered()
     {
@@ -271,7 +288,7 @@ public class AccountsCoaCpvTests
             new ApplicationJournalRepositoryAdapter(db), accounts)
             .AddChartOfAccountAsync(new CreateChartOfAccountDto
             {
-                AccountCode = "CASH",
+                AccountCode = "1110",
                 AccountName = "Petty Cash",
                 AccountType = "Asset",
                 IsPostingAllowed = true

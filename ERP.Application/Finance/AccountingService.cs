@@ -47,6 +47,7 @@ public class AccountingService : IAccountingService
 
         // Codes are permanent: a blank code is generated from the parent (parent code + next sequence).
         var code = string.IsNullOrWhiteSpace(dto.AccountCode) ? NextAccountCode(parent, all) : dto.AccountCode.Trim();
+        CheckCodeDigits(code);
         if (all.Any(a => string.Equals(a.AccountCode, code, StringComparison.OrdinalIgnoreCase)))
             throw ValidationException.ForField("accountCode", $"Code {code} is already used.");
 
@@ -88,6 +89,7 @@ public class AccountingService : IAccountingService
             && !string.Equals(dto.AccountCode.Trim(), entity.AccountCode, StringComparison.OrdinalIgnoreCase))
         {
             if (hasPostings) throw ValidationException.ForField("accountCode", "The code can't change once the account has postings.");
+            CheckCodeDigits(dto.AccountCode.Trim());
             if (all.Any(a => a.AccountId != entity.AccountId && string.Equals(a.AccountCode, dto.AccountCode.Trim(), StringComparison.OrdinalIgnoreCase)))
                 throw ValidationException.ForField("accountCode", $"Code {dto.AccountCode.Trim()} is already used.");
             entity.AccountCode = dto.AccountCode.Trim();
@@ -516,6 +518,13 @@ public class AccountingService : IAccountingService
     }
 
     /// <summary>Parent code + 2-digit sequence for children (1000 → 100001); next 1000-block for roots. Never reuses a code.</summary>
+    /// <summary>Account codes are digits only (e.g. 1120, 112001), as in the standard chart.</summary>
+    internal static void CheckCodeDigits(string code)
+    {
+        if (code.Length == 0 || !code.All(char.IsAsciiDigit))
+            throw ValidationException.ForField("accountCode", $"Account code {code} must contain digits only, e.g. 1120.");
+    }
+
     internal static string NextAccountCode(ChartOfAccount? parent, IReadOnlyList<ChartOfAccount> all)
     {
         if (parent == null)

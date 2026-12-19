@@ -19,7 +19,7 @@ Status is derived from controllers, application services, and **actual DI regist
 | Super-admin bootstrap | `GET /api/setup/super-admin/exists`, `POST /api/setup/super-admin`; UI `/setup` |
 | Auth login / refresh / logout | `POST /api/auth/*` |
 | Change / reset password, verify email | `POST /api/auth/change-password`, `reset-password`, `verify-email` |
-| Tenants CRUD | `GET/POST/PUT/DELETE /api/tenants` (+ by domain) |
+| Tenants CRUD | `GET/POST/PUT/DELETE /api/tenants` (+ by domain). Create and `POST /{id}/setup` give the tenant its company, roles, fiscal year and the standard chart of accounts with posting defaults (skipped if it already has a chart) |
 | Users admin | `/api/admin/users` (+ activate/deactivate/reset-password) |
 | Roles + role permissions | `/api/admin/roles` |
 | Permission list + seed | `GET /api/admin/permissions`, `POST .../seed` |
@@ -69,7 +69,7 @@ DI-registered via `AddErpFinanceModule`. Controllers under `ERP.Api/Controllers/
 | Area | Route prefix (examples) | Notes |
 |------|-------------------------|-------|
 | Accounting (CoA, journals, entries, TB/GL) | `/api/finance/accounting` | **Wired** via `AccountingService` |
-| Chart of accounts | `/api/finance/chartofaccounts` | Wired |
+| Chart of accounts | `/api/finance/chartofaccounts` | Wired. Account codes are digits only (e.g. 1120); a blank code is generated from the parent |
 | Currencies / exchange rates | `/api/finance/currencies`, `/api/finance/exchange-rates` | Wired |
 | Banks | `/api/finance/banks` | Wired |
 | Taxes | `/api/finance/taxes` | Wired |
