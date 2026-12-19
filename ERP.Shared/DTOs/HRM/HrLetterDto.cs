@@ -44,6 +44,8 @@ public class GenerateHrLetterDto
     public Guid EmployeeId { get; set; }
     /// <summary>Extra values for custom placeholders, e.g. {"Reason": "..."} fills {{Reason}}.</summary>
     public Dictionary<string, string>? Values { get; set; }
+    /// <summary>Custom placeholder values as "Key: value" lines, e.g. "Reason: Visa application" fills {{Reason}}.</summary>
+    public string? ValuesText { get; set; }
     public string? Notes { get; set; }
 }
 

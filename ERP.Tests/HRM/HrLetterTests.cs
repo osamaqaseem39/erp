@@ -80,6 +80,12 @@ public class HrLetterTests
         }, Tenant, Hr);
         Assert.Equal("Issued", letter.Status); // template without approval issues at once
         Assert.Equal("Dear Ada, this is a warning about late arrivals.", letter.Body);
+
+        var fromText = await svc.GenerateAsync(new GenerateHrLetterDto
+        {
+            TemplateId = t.Id, EmployeeId = EmployeeId, ValuesText = "{{Reason}}: missed shifts\r\nignored line"
+        }, Tenant, Hr);
+        Assert.Equal("Dear Ada, this is a warning about missed shifts.", fromText.Body);
     }
 
     [Fact]

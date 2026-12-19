@@ -107,6 +107,13 @@ public class HrLetterService : IHrLetterService
         var number = $"HRL-{DateTime.UtcNow:yyyyMM}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
         var values = await ValuesAsync(emp, tenantId, number);
         foreach (var kv in dto.Values ?? new()) values[kv.Key.Trim()] = kv.Value ?? string.Empty;
+        foreach (var line in (dto.ValuesText ?? string.Empty).Split('\n'))
+        {
+            var i = line.IndexOf(':');
+            if (i <= 0) continue;
+            var key = line[..i].Trim().Trim('{', '}').Trim();
+            if (key.Length > 0) values[key] = line[(i + 1)..].Trim();
+        }
 
         var subject = Fill(template.Subject, values, out var missing1);
         var body = Fill(template.Body, values, out var missing2);
