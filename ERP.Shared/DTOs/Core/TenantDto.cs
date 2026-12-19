@@ -72,6 +72,8 @@ public class TenantSetupResultDto
     public int PermissionsAdded { get; set; }
     public int RolesCreated { get; set; }
     public string? FiscalYearCreated { get; set; }
+    /// <summary>Accounts added from the standard chart (0 when the tenant already had a chart).</summary>
+    public int ChartAccountsCreated { get; set; }
     public Guid? AdminUserId { get; set; }
     public string? AdminEmail { get; set; }
 }

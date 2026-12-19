@@ -1,3 +1,4 @@
+using ERP.Application.Interfaces.Finance;
 using ERP.Domain.Core;
 using ERP.Infrastructure.Database;
 using ERP.Infrastructure.Security;
@@ -24,11 +25,13 @@ public class TenantProvisioningService : ITenantProvisioningService
 {
     private readonly ERPDbContext _db;
     private readonly IRbacSeeder _rbac;
+    private readonly IAccountingService? _accounting;
 
-    public TenantProvisioningService(ERPDbContext db, IRbacSeeder rbac)
+    public TenantProvisioningService(ERPDbContext db, IRbacSeeder rbac, IAccountingService? accounting = null)
     {
         _db = db;
         _rbac = rbac;
+        _accounting = accounting;
     }
 
     public async Task<HashSet<Guid>> SetUpTenantIdsAsync() =>
@@ -94,6 +97,11 @@ public class TenantProvisioningService : ITenantProvisioningService
             yearCreated = year.Name;
         }
 
+        // A new company starts with the standard chart of accounts (digit-only codes) and its posting
+        // defaults, so invoices and payments post straight away. Skipped when the tenant already has a chart.
+        var chartAccounts = _accounting == null ? 0
+            : await _accounting.SeedDefaultChartOfAccountsAsync(tenantId, Guid.TryParse(actor, out var actorId) ? actorId : Guid.Empty);
+
         Guid? adminId = null;
         if (wantsAdmin)
         {
@@ -119,6 +127,7 @@ public class TenantProvisioningService : ITenantProvisioningService
             PermissionsAdded = seed.PermissionsAdded,
             RolesCreated = seed.RolesCreated,
             FiscalYearCreated = yearCreated,
+            ChartAccountsCreated = chartAccounts,
             AdminUserId = adminId,
             AdminEmail = wantsAdmin ? email : null,
         };
