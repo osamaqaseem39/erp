@@ -16,7 +16,11 @@ public class GoodsReceiptNoteDetailRepository : IGoodsReceiptNoteDetailRepositor
 
     public async Task<Guid> CreateAsync(GoodsReceiptNoteDetail detail)
     {
-        _context.GoodsReceiptNoteDetails.Add(detail);
+        var entry = _context.GoodsReceiptNoteDetails.Add(detail);
+        // The line -> GRN navigation maps to the GoodsReceiptNoteId column, not GRNId. A line added on its
+        // own (not through GoodsReceiptNote.Details) would leave it empty and fail the foreign key.
+        if (entry.Metadata.FindProperty("GoodsReceiptNoteId") != null)
+            entry.Property("GoodsReceiptNoteId").CurrentValue = detail.GRNId;
         await _context.SaveChangesAsync();
         return detail.Id;
     }
