@@ -1054,6 +1054,7 @@ public class ERPDbContext : DbContext
             entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
             entity.Property(e => e.Notes).HasMaxLength(1000);
             entity.HasIndex(e => new { e.TenantId, e.EmployeeId, e.IncentiveSchemeId });
+            entity.HasIndex(e => e.PayrollId);
             entity.HasOne(e => e.Employee).WithMany().HasForeignKey(e => e.EmployeeId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(e => e.IncentiveScheme).WithMany().HasForeignKey(e => e.IncentiveSchemeId).OnDelete(DeleteBehavior.Restrict);
         });

@@ -84,6 +84,9 @@ public class IncentiveStatement : BaseEntity
     public string? Notes { get; set; }
     public string? DecidedBy { get; set; }
     public DateTime? DecidedAt { get; set; }
+    /// <summary>Payroll run that pays this approved statement (reserved while the run is open; Paid when it posts).</summary>
+    public Guid? PayrollId { get; set; }
+    public DateTime? PaidAt { get; set; }
 
     public Employee Employee { get; set; } = null!;
     public IncentiveScheme IncentiveScheme { get; set; } = null!;

@@ -505,7 +505,7 @@ public class PromotionIncentiveService : IPromotionIncentiveService
         EmployeeId = s.EmployeeId, EmployeeName = Name(s.Employee), PeriodStart = s.PeriodStart, PeriodEnd = s.PeriodEnd,
         TargetValue = s.TargetValue, AchievedValue = s.AchievedValue, AchievementPercent = s.AchievementPercent,
         Amount = s.Amount, Status = s.Status, AutoApproved = s.AutoApproved, Notes = s.Notes,
-        DecidedBy = s.DecidedBy, DecidedAt = s.DecidedAt
+        DecidedBy = s.DecidedBy, DecidedAt = s.DecidedAt, PayrollId = s.PayrollId, PaidAt = s.PaidAt
     };
 }
 
@@ -609,5 +609,45 @@ internal static class ApprovalSubjectGuard
         var actorEmployee = await db.Users.AsNoTracking().Where(u => u.Id == actorUserId).Select(u => u.EmployeeId).FirstOrDefaultAsync();
         if (actorEmployee == employeeId)
             throw new ForbiddenException("You cannot approve a request concerning your own employee record.");
+    }
+}
+
+/// <summary>
+/// Pays approved incentive statements through payroll (Questech HRMS §7): a run picks up every approved, unpaid
+/// statement whose period ended by the run's period end, reserves it, and marks it Paid when the run posts.
+/// </summary>
+public static class IncentivePayrollPayout
+{
+    public sealed record Earning(string SchemeName, DateTime PeriodEnd, decimal Amount);
+
+    public static async Task<ILookup<Guid, Earning>> ReserveAsync(ERPDbContext db, Guid payrollId, Guid tenantId,
+        IReadOnlyCollection<Guid> employeeIds, DateTime periodEnd)
+    {
+        await ReleaseAsync(db, payrollId);
+        var due = await db.IncentiveStatements.Include(s => s.IncentiveScheme)
+            .Where(s => s.TenantId == tenantId && s.Status == "Approved" && s.PayrollId == null && s.Amount > 0
+                && s.PeriodEnd <= periodEnd && employeeIds.Contains(s.EmployeeId))
+            .ToListAsync();
+        foreach (var s in due) s.PayrollId = payrollId;
+        return due.ToLookup(s => s.EmployeeId, s => new Earning(s.IncentiveScheme?.Name ?? "Incentive", s.PeriodEnd, s.Amount));
+    }
+
+    public static async Task ReleaseAsync(ERPDbContext db, Guid payrollId)
+    {
+        var reserved = await db.IncentiveStatements.Where(s => s.PayrollId == payrollId && s.Status == "Approved").ToListAsync();
+        foreach (var s in reserved) s.PayrollId = null;
+    }
+
+    /// <summary>Marks the run's statements Paid (no save).</summary>
+    public static async Task SettleAsync(ERPDbContext db, Guid payrollId, string? actor)
+    {
+        var reserved = await db.IncentiveStatements.Where(s => s.PayrollId == payrollId && s.Status == "Approved").ToListAsync();
+        foreach (var s in reserved)
+        {
+            s.Status = "Paid";
+            s.PaidAt = DateTime.UtcNow;
+            s.UpdatedAt = DateTime.UtcNow;
+            s.UpdatedBy = actor;
+        }
     }
 }

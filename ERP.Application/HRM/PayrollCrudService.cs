@@ -132,6 +132,7 @@ public class PayrollCrudService : ERP.Application.Interfaces.HRM.IPayrollService
         entity.IsActive = false;
         entity.UpdatedAt = DateTime.UtcNow;
         await LoanPayrollRecovery.ReleaseAsync(_db, entity.Id);
+        await IncentivePayrollPayout.ReleaseAsync(_db, entity.Id);
         return await _payrolls.UpdateAsync(entity);
     }
 
@@ -186,6 +187,7 @@ public class PayrollCrudService : ERP.Application.Interfaces.HRM.IPayrollService
             entity.PostedBy = userId == Guid.Empty ? null : userId;
             entity.PostedAt = DateTime.UtcNow;
             await LoanPayrollRecovery.SettleAsync(_db, entity.Id, userId == Guid.Empty ? null : userId.ToString());
+            await IncentivePayrollPayout.SettleAsync(_db, entity.Id, userId == Guid.Empty ? null : userId.ToString());
             entity.UpdatedAt = DateTime.UtcNow;
             entity.UpdatedBy = userId == Guid.Empty ? null : userId.ToString();
             return await _payrolls.UpdateAsync(entity);
@@ -239,6 +241,8 @@ public class PayrollCrudService : ERP.Application.Interfaces.HRM.IPayrollService
 
         // Loan instalments due by the period end are deducted (and reserved for this run until it posts).
         var loanDeductions = await LoanPayrollRecovery.ReserveAsync(_db, payroll.Id, tenantId, employeeIds, end);
+        // Approved incentives whose period ended by the period end are paid as earnings (reserved until the run posts).
+        var incentives = await IncentivePayrollPayout.ReserveAsync(_db, payroll.Id, tenantId, employeeIds, end);
 
         decimal totalGross = 0, totalDed = 0, totalNet = 0;
         foreach (var emp in employees)
@@ -275,6 +279,12 @@ public class PayrollCrudService : ERP.Application.Interfaces.HRM.IPayrollService
                 if (allowances != 0) breakdown.Add(new PayslipItemDto { Name = "Allowances", Type = "Earning", Amount = allowances });
                 if (otherDed != 0) breakdown.Add(new PayslipItemDto { Name = "Deductions", Type = "Deduction", Amount = otherDed });
                 if (tax != 0) breakdown.Add(new PayslipItemDto { Name = "Income tax", Type = "Tax", Amount = tax });
+            }
+
+            foreach (var inc in incentives[emp.Id])
+            {
+                allowances += inc.Amount;
+                breakdown.Add(new PayslipItemDto { Name = $"Incentive: {inc.SchemeName} ({inc.PeriodEnd:MMM yyyy})", Type = "Earning", Amount = inc.Amount });
             }
 
             foreach (var loan in loanDeductions[emp.Id])
@@ -423,6 +433,7 @@ public class PayrollApprovalHandler : IApprovalCompletionHandler
         if (p.Status != PayrollCrudService.PendingApproval) throw new ConflictException($"Payroll is already {p.Status}.");
         p.Status = "Posted";
         await LoanPayrollRecovery.SettleAsync(_db, p.Id, actorUserId == Guid.Empty ? "system:auto-approve" : actorUserId.ToString());
+        await IncentivePayrollPayout.SettleAsync(_db, p.Id, actorUserId == Guid.Empty ? "system:auto-approve" : actorUserId.ToString());
         p.PostedBy = actorUserId == Guid.Empty ? null : actorUserId;
         p.PostedAt = DateTime.UtcNow;
         p.UpdatedAt = DateTime.UtcNow;
@@ -436,6 +447,7 @@ public class PayrollApprovalHandler : IApprovalCompletionHandler
         if (p == null || p.Status != PayrollCrudService.PendingApproval) return;
         p.Status = "Draft";
         await LoanPayrollRecovery.ReleaseAsync(_db, p.Id);
+        await IncentivePayrollPayout.ReleaseAsync(_db, p.Id);
         p.UpdatedAt = DateTime.UtcNow;
         p.UpdatedBy = actorUserId.ToString();
     }
