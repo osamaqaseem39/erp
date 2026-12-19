@@ -27,6 +27,12 @@ public interface IApprovalEngine
     Task<ApprovalRequestDto> DecideByDocumentAsync(string documentType, Guid documentId, ApprovalDecisionDto dto, Guid tenantId, Guid userId);
     Task<ApprovalRequestDto> ResubmitAsync(Guid requestId, ResubmitApprovalDto dto, Guid tenantId, Guid userId);
     Task<ApprovalRequestDto> CancelAsync(Guid requestId, string? comments, Guid tenantId, Guid userId);
+    /// <summary>
+    /// Closes a document's open request as Cancelled because the module withdrew the document itself
+    /// (e.g. HR cancelled a leave). Changes tracked entities only, without calling handlers; the caller saves.
+    /// </summary>
+    Task<bool> CloseForDocumentAsync(string documentType, Guid documentId, string reason, Guid tenantId, Guid userId);
+    Task<bool> HasOpenRequestAsync(string documentType, Guid documentId, Guid tenantId);
     Task<ApprovalRequestDto?> GetAsync(Guid requestId, Guid tenantId);
     Task<ApprovalRequestDto?> GetLatestForDocumentAsync(string documentType, Guid documentId, Guid tenantId);
     /// <summary>box: pending (awaiting me), overdue, submitted (raised by me), decided (I acted on).</summary>
@@ -270,6 +276,24 @@ public class ApprovalEngine : IApprovalEngine
         await _db.SaveChangesAsync();
         return (await GetAsync(req.Id, tenantId))!;
     }
+
+    public async Task<bool> CloseForDocumentAsync(string documentType, Guid documentId, string reason, Guid tenantId, Guid userId)
+    {
+        var id = await _db.ApprovalRequests.Where(r => r.TenantId == tenantId && r.DocumentType == documentType
+                && r.DocumentId == documentId && (r.Status == Pending || r.Status == "Returned"))
+            .Select(r => (Guid?)r.Id).FirstOrDefaultAsync();
+        if (id == null) return false;
+        var req = await LoadAsync(id.Value, tenantId);
+        AddAction(req, "Cancelled", userId == Guid.Empty ? null : userId, null, reason);
+        req.Status = "Cancelled";
+        req.CompletedAt = DateTime.UtcNow;
+        req.CurrentStepDueAt = null;
+        return true;
+    }
+
+    public Task<bool> HasOpenRequestAsync(string documentType, Guid documentId, Guid tenantId) =>
+        _db.ApprovalRequests.AnyAsync(r => r.TenantId == tenantId && r.DocumentType == documentType
+            && r.DocumentId == documentId && (r.Status == Pending || r.Status == "Returned"));
 
     /// <summary>Authority from the database (not token claims): named user, role holder, or an active delegate of either.</summary>
     private async Task<(bool allowed, Guid? onBehalfOf)> ResolveAuthorityAsync(Step step, Guid userId, ApprovalRequest req)
