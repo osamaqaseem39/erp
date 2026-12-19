@@ -178,6 +178,7 @@ public class ApprovalEngine : IApprovalEngine
         req.StepsJson = JsonSerializer.Serialize(steps);
         req.Status = Pending;
         req.CurrentStepDueAt = wf?.StepDueHours is { } h ? DateTime.UtcNow.AddHours(h) : null;
+        await NotifyStepAsync(req);
     }
 
     private async Task CompleteAutoAsync(ApprovalRequest req, string reason)
@@ -259,6 +260,7 @@ public class ApprovalEngine : IApprovalEngine
                         ? await _db.ApprovalWorkflows.AsNoTracking().FirstOrDefaultAsync(w => w.Id == req.ApprovalWorkflowId)
                         : null;
                     req.CurrentStepDueAt = wf?.StepDueHours is { } h ? DateTime.UtcNow.AddHours(h) : null;
+                    await NotifyStepAsync(req);
                 }
                 else
                 {
@@ -266,6 +268,7 @@ public class ApprovalEngine : IApprovalEngine
                     req.CompletedAt = DateTime.UtcNow;
                     req.CurrentStepDueAt = null;
                     if (_handlers.TryGetValue(req.DocumentType, out var h)) await h.OnApprovedAsync(req, userId);
+                    NotifyRequester(req, "Approved", userId, dto.Comments);
                 }
                 break;
             case "Reject":
@@ -274,11 +277,13 @@ public class ApprovalEngine : IApprovalEngine
                 req.CompletedAt = DateTime.UtcNow;
                 req.CurrentStepDueAt = null;
                 if (_handlers.TryGetValue(req.DocumentType, out var rh)) await rh.OnRejectedAsync(req, userId, dto.Comments);
+                NotifyRequester(req, "Rejected", userId, dto.Comments);
                 break;
             case "Return":
                 AddAction(req, "Returned", userId, onBehalfOf, dto.Comments);
                 req.Status = "Returned";
                 req.CurrentStepDueAt = null;
+                NotifyRequester(req, "Returned", userId, dto.Comments);
                 break;
         }
 
@@ -379,6 +384,8 @@ public class ApprovalEngine : IApprovalEngine
             : req.Summary;
         req.Status = sync.Status;
         req.CompletedAt = sync.Status is Pending or "Returned" ? null : DateTime.UtcNow;
+        if (sync.Status is "Approved" or "Rejected" or "Returned")
+            NotifyRequester(req, sync.Status, sync.ActorUserId, sync.Comments);
         req.UpdatedAt = DateTime.UtcNow;
         req.UpdatedBy = sync.ActorUserId.ToString();
     }
@@ -580,6 +587,79 @@ public class ApprovalEngine : IApprovalEngine
         d.UpdatedAt = DateTime.UtcNow;
         d.UpdatedBy = userId.ToString();
         await _db.SaveChangesAsync();
+    }
+
+    // ---------------- Notifications ----------------
+
+    /// <summary>Tells everyone who can decide the current step (named user or role holders, and their active delegates).
+    /// "Any" steps have no named audience: those approvers see the request in their inbox count instead.</summary>
+    private async Task NotifyStepAsync(ApprovalRequest req)
+    {
+        var steps = Steps(req);
+        if (req.CurrentStepIndex >= steps.Count) return;
+        var step = steps[req.CurrentStepIndex];
+        var principals = new HashSet<Guid>();
+        if (step.ApproverType == "User" && step.ApproverUserId is { } uid) principals.Add(uid);
+        else if (step.ApproverType == "Role" && !string.IsNullOrWhiteSpace(step.ApproverRole))
+            principals.UnionWith(await AllRoleHoldersAsync(req.TenantId, step.ApproverRole!));
+        if (principals.Count == 0) return;
+
+        var now = DateTime.UtcNow;
+        var list = principals.ToList();
+        var delegates = await _db.ApprovalDelegations.AsNoTracking()
+            .Where(d => d.TenantId == req.TenantId && d.IsActive && list.Contains(d.FromUserId) && d.StartsAt <= now && d.EndsAt >= now
+                        && d.FromUserId != req.RequestedByUserId)
+            .Select(d => d.ToUserId).ToListAsync();
+        var recipients = principals.Concat(delegates).Where(u => u != req.RequestedByUserId).Distinct().ToList();
+        var active = await ActiveUsersAsync(req.TenantId, recipients);
+
+        var stepLabel = steps.Count > 1 ? $"step {req.CurrentStepIndex + 1} of {steps.Count} ({step.Name})" : step.Name;
+        var body = $"{req.Title}{AmountText(req)} is waiting for your decision at {stepLabel}."
+                   + (req.CurrentStepDueAt is { } due ? $" Due by {due:yyyy-MM-dd HH:mm} UTC." : "");
+        foreach (var u in active)
+            AddNotification(req, u, "ApprovalPending", $"Approval needed: {req.Title}", body);
+    }
+
+    private void NotifyRequester(ApprovalRequest req, string outcome, Guid actorUserId, string? comments)
+    {
+        if (req.RequestedByUserId == Guid.Empty || req.RequestedByUserId == actorUserId) return;
+        var verb = outcome switch { "Approved" => "approved", "Rejected" => "rejected", _ => "returned to you for changes" };
+        var body = $"{req.Title}{AmountText(req)} was {verb}."
+                   + (string.IsNullOrWhiteSpace(comments) ? "" : $" Comments: {comments.Trim()}")
+                   + (outcome == "Returned" ? " Update it and resubmit from your approvals." : "");
+        AddNotification(req, req.RequestedByUserId, "Approval" + outcome, $"{outcome}: {req.Title}", body);
+    }
+
+    private void AddNotification(ApprovalRequest req, Guid userId, string kind, string title, string body) =>
+        _db.UserNotifications.Add(new UserNotification
+        {
+            Id = Guid.NewGuid(), TenantId = req.TenantId, UserId = userId, Kind = kind,
+            Title = title.Length > 300 ? title[..300] : title,
+            Body = body.Length > 2000 ? body[..2000] : body,
+            Link = kind == "ApprovalPending" ? "/m/approvals/inbox" : "/m/approvals/submitted", ApprovalRequestId = req.Id,
+            DocumentType = req.DocumentType, DocumentId = req.DocumentId, CreatedBy = "approval-engine"
+        });
+
+    private static string AmountText(ApprovalRequest req) => req.Amount is { } a ? $" ({a:#,0.##})" : "";
+
+    private async Task<List<Guid>> ActiveUsersAsync(Guid tenantId, List<Guid> ids)
+    {
+        if (ids.Count == 0) return ids;
+        // User re-declares IsActive with `new`; project before filtering (see RoleHoldersAsync).
+        return (await _db.Users.AsNoTracking().Where(u => ids.Contains(u.Id) && u.TenantId == tenantId)
+                .Select(u => new { u.Id, Active = u.IsActive }).ToListAsync())
+            .Where(u => u.Active).Select(u => u.Id).ToList();
+    }
+
+    private async Task<HashSet<Guid>> AllRoleHoldersAsync(Guid tenantId, string role)
+    {
+        var roleIds = (await _db.Roles.AsNoTracking()
+                .Where(r => (r.TenantId == tenantId || r.IsSystemRole) && r.RoleName == role)
+                .Select(r => new { r.Id, Active = r.IsActive }).ToListAsync())
+            .Where(r => r.Active).Select(r => r.Id).ToList();
+        if (roleIds.Count == 0) return new HashSet<Guid>();
+        return (await _db.UserRoles.AsNoTracking().Where(ur => roleIds.Contains(ur.RoleId))
+                .Select(ur => ur.UserId).ToListAsync()).ToHashSet();
     }
 
     // ---------------- Helpers ----------------

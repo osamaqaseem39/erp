@@ -80,3 +80,26 @@ public class ApprovalDelegation : BaseEntity
     public DateTime EndsAt { get; set; }
     public string? Reason { get; set; }
 }
+
+/// <summary>
+/// An in-app message for one user (QAAE §5: notify approvers when a step reaches them and the requester on the outcome).
+/// Written in the same unit of work as the approval change; email delivery is attempted afterwards by a worker.
+/// </summary>
+public class UserNotification : BaseEntity
+{
+    public Guid UserId { get; set; }
+    /// <summary>ApprovalPending, ApprovalApproved, ApprovalRejected, ApprovalReturned, ApprovalCancelled.</summary>
+    public string Kind { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public string? Body { get; set; }
+    /// <summary>Portal route to open, e.g. /m/approvals/inbox.</summary>
+    public string? Link { get; set; }
+    public Guid? ApprovalRequestId { get; set; }
+    public string? DocumentType { get; set; }
+    public Guid? DocumentId { get; set; }
+    public DateTime? ReadAt { get; set; }
+    /// <summary>Pending, Sent, Skipped (no SMTP or no address), Failed.</summary>
+    public string EmailStatus { get; set; } = "Pending";
+    public int EmailAttempts { get; set; }
+    public DateTime? EmailedAt { get; set; }
+}

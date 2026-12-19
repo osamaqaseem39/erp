@@ -81,6 +81,7 @@ public class ERPDbContext : DbContext
     public DbSet<ApprovalRequest> ApprovalRequests { get; set; }
     public DbSet<ApprovalAction> ApprovalActions { get; set; }
     public DbSet<ApprovalDelegation> ApprovalDelegations { get; set; }
+    public DbSet<UserNotification> UserNotifications { get; set; }
     public DbSet<PromotionRule> PromotionRules { get; set; }
     public DbSet<PromotionRecommendation> PromotionRecommendations { get; set; }
     public DbSet<IncentiveScheme> IncentiveSchemes { get; set; }
@@ -982,6 +983,19 @@ public class ERPDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Reason).HasMaxLength(500);
             entity.HasIndex(e => new { e.TenantId, e.ToUserId });
+        });
+        modelBuilder.Entity<UserNotification>(entity =>
+        {
+            entity.ToTable("UserNotifications", "Core");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Kind).IsRequired().HasMaxLength(40);
+            entity.Property(e => e.Title).IsRequired().HasMaxLength(300);
+            entity.Property(e => e.Body).HasMaxLength(2000);
+            entity.Property(e => e.Link).HasMaxLength(300);
+            entity.Property(e => e.DocumentType).HasMaxLength(50);
+            entity.Property(e => e.EmailStatus).IsRequired().HasMaxLength(20);
+            entity.HasIndex(e => new { e.TenantId, e.UserId, e.ReadAt });
+            entity.HasIndex(e => new { e.EmailStatus, e.CreatedAt });
         });
 
         // Promotions & incentives (Questech HRMS MoM §7)

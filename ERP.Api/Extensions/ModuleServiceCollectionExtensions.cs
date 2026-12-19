@@ -393,6 +393,7 @@ public static class ModuleServiceCollectionExtensions
         services.AddScoped<ERP.Application.HRM.ITeamService, ERP.Application.HRM.TeamService>();
         services.AddScoped<ERP.Application.HRM.IPromotionIncentiveService, ERP.Application.HRM.PromotionIncentiveService>();
         services.AddScoped<ERP.Application.Core.IApprovalEngine, ERP.Application.Core.ApprovalEngine>();
+        services.AddScoped<ERP.Application.Core.IUserNotificationService, ERP.Application.Core.UserNotificationService>();
         services.AddScoped<ERP.Application.Core.IApprovalCompletionHandler, ERP.Application.HRM.PromotionApprovalHandler>();
         services.AddScoped<ERP.Application.Core.IApprovalCompletionHandler, ERP.Application.HRM.IncentiveApprovalHandler>();
         services.AddScoped<ERP.Application.Core.IApprovalCompletionHandler, ERP.Application.HRM.LeaveApprovalHandler>();
@@ -508,6 +509,7 @@ public static class ModuleServiceCollectionExtensions
         services.AddScoped<ERP.Application.Interfaces.Reports.IReportService, ReportService>();
         services.AddScoped<ERP.Application.Interfaces.Reports.IOperationalReportService, OperationalReportService>();
         services.AddHostedService<ERP.Api.Workers.ReportScheduleWorker>();
+        services.AddHostedService<ERP.Api.Workers.NotificationEmailWorker>();
         return services;
     }
 }
