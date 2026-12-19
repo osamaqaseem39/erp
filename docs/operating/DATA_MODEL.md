@@ -74,6 +74,9 @@ See also [DATABASE.md](../DATABASE.md).
 | 2026-12-19 | `dbo.ThreeWayMatches` + `dbo.ThreeWayMatchLines` | Procurement | PO vs GRN vs supplier invoice check with finance approval | **Implemented** (same) |
 | 2026-12-19 | `dbo.AccountDefaults` row `WithholdingTaxPayable` | Finance | New account purpose → 2130; voucher payment posts Dr AP / Cr WHT payable (source table `PaymentVouchers`) | **Implemented** (apply `20261222_Withholding_Tax_Purpose.sql`) |
 | 2026-12-19 | `dbo.PaymentVouchers` | Procurement / Finance | Supplier payment voucher linked to the match; pays through `dbo.Payments` | **Implemented** (same) |
+| 2026-12-19 | `dbo.SalesForecasts` + `dbo.SalesForecastLines` | Manufacturing (planning) | 3-month sales forecast by SKU, approval | **Implemented** (apply `20261223_Planning.sql`) |
+| 2026-12-19 | `dbo.DemandForecasts` + `dbo.DemandForecastLines` | Manufacturing (planning) | 3-month demand by SKU from sales forecast or sales history | **Implemented** (same) |
+| 2026-12-19 | `dbo.ProductionPlans` + `dbo.ProductionPlanLines` | Manufacturing (planning) | Monthly production plan (opening, demand, target closing, net production); PurchaseRequisitionId of the raised PR | **Implemented** (same) |
 
 ### Finance gap set — shapes
 

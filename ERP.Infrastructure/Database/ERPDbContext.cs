@@ -213,6 +213,12 @@ public class ERPDbContext : DbContext
     public DbSet<ThreeWayMatch> ThreeWayMatches { get; set; }
     public DbSet<ThreeWayMatchLine> ThreeWayMatchLines { get; set; }
     public DbSet<PaymentVoucher> PaymentVouchers { get; set; }
+    public DbSet<ERP.Domain.Manufacturing.SalesForecast> SalesForecasts { get; set; }
+    public DbSet<ERP.Domain.Manufacturing.SalesForecastLine> SalesForecastLines { get; set; }
+    public DbSet<ERP.Domain.Manufacturing.DemandForecast> DemandForecasts { get; set; }
+    public DbSet<ERP.Domain.Manufacturing.DemandForecastLine> DemandForecastLines { get; set; }
+    public DbSet<ERP.Domain.Manufacturing.ProductionPlan> ProductionPlans { get; set; }
+    public DbSet<ERP.Domain.Manufacturing.ProductionPlanLine> ProductionPlanLines { get; set; }
     public DbSet<InwardGatePass> InwardGatePasses { get; set; }
     public DbSet<InwardGatePassLine> InwardGatePassLines { get; set; }
     public DbSet<QuarantineReceipt> QuarantineReceipts { get; set; }
@@ -1696,6 +1702,32 @@ public class ERPDbContext : DbContext
                 entity.Property(p).HasPrecision(18, 2);
             entity.Property(e => e.TolerancePercent).HasPrecision(9, 2);
             entity.HasMany(e => e.Lines).WithOne(l => l.Match).HasForeignKey(l => l.MatchId).OnDelete(DeleteBehavior.Cascade);
+        });
+        // Planning (client forms 1-3)
+        modelBuilder.Entity<ERP.Domain.Manufacturing.SalesForecast>().ToTable("SalesForecasts");
+        modelBuilder.Entity<ERP.Domain.Manufacturing.SalesForecastLine>(entity =>
+        {
+            entity.ToTable("SalesForecastLines");
+            foreach (var p in new[] { "Month1", "Month2", "Month3" }) entity.Property(p).HasPrecision(18, 4);
+            entity.Property(e => e.GrowthPercent).HasPrecision(9, 2);
+            entity.HasIndex(e => e.SalesForecastId);
+        });
+        modelBuilder.Entity<ERP.Domain.Manufacturing.DemandForecast>().ToTable("DemandForecasts");
+        modelBuilder.Entity<ERP.Domain.Manufacturing.DemandForecastLine>(entity =>
+        {
+            entity.ToTable("DemandForecastLines");
+            foreach (var p in new[] { "BaseMonthSales", "Month1", "Month2", "Month3" }) entity.Property(p).HasPrecision(18, 4);
+            entity.Property(e => e.GrowthPercent).HasPrecision(9, 2);
+            entity.HasIndex(e => e.DemandForecastId);
+        });
+        modelBuilder.Entity<ERP.Domain.Manufacturing.ProductionPlan>().ToTable("ProductionPlans");
+        modelBuilder.Entity<ERP.Domain.Manufacturing.ProductionPlanLine>(entity =>
+        {
+            entity.ToTable("ProductionPlanLines");
+            foreach (var p in new[] { "OpeningStock", "Month1Demand", "Month1TargetClosing", "Month1NetProduction",
+                         "Month2Demand", "Month2TargetClosing", "Month2NetProduction", "Month3Demand", "Month3TargetClosing", "Month3NetProduction" })
+                entity.Property(p).HasPrecision(18, 4);
+            entity.HasIndex(e => e.ProductionPlanId);
         });
         modelBuilder.Entity<ThreeWayMatchLine>(entity =>
         {

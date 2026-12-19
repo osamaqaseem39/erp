@@ -11,7 +11,7 @@ rules are enforced, and what is still open.
 - Built in the core ERP, not a fork. Any tenant can use the screens.
 - The strict client gates sit behind **per-company settings, default off**, so other tenants keep
   today's behaviour.
-- Delivered in phases: Receiving & QC → Vendor selection → PO controls → Payables (finance) → (Planning).
+- Delivered in phases: Receiving & QC → Vendor selection → PO controls → Payables (finance) → Planning.
 
 ## Control principles from the flowchart
 
@@ -28,9 +28,9 @@ All four new settings are in Settings → Procurement and default to `false`. Th
 
 | # | Client form | ERP screen (portal) | Status |
 |---|---|---|---|
-| 1 | Sales Forecast | — | Not built (planning phase) |
-| 2 | Demand Forecast | — | Not built (planning phase) |
-| 3 | Production Plan | — | Not built (planning phase) |
+| 1 | Sales Forecast | Manufacturing → Planning → Sales forecasts | Phase 5 |
+| 2 | Demand Forecast | Planning → Demand forecasts | Phase 5 |
+| 3 | Production Plan | Planning → Production plans (+ Material requirement report) | Phase 5 |
 | 4 | Purchase Requisition | Sourcing → Purchase requisitions | Existing |
 | 5 | RFQ & Sample Request | Sourcing → Requests for quotation | Existing (sample request is captured on the quotation & sample record) |
 | 6 | Quote & Sample Receipt | Vendor selection → Quotations & samples | Phase 2 |
@@ -152,6 +152,36 @@ the PO unit price.
 - Code: `PayablesService`, `PayableGate`, `PayablesController`, `Schemas/20261221_Payables_Controls.sql`, `Schemas/20261222_Withholding_Tax_Purpose.sql` (maps 2130 for existing tenants).
 - Tests: `ERP.Tests/Procurement/PayablesTests.cs`.
 
+## Phase 5 — Planning (sales forecast, demand forecast, 3-month production plan)
+
+No setting: these are new screens and change nothing existing. Each document is Draft → Submitted →
+Approved (by someone other than the preparer) or Returned (with a reason, editable again); only Draft /
+Returned documents can be edited or deleted, and a used source can't be deleted.
+
+- **Sales forecast** (form 1): month 1 and SKU lines with pack size, UOM (defaults to the item's), months
+  1-3 and expected growth %. Owner and prepared date on the header.
+- **Demand forecast** (form 2): created by *generating* it.
+  - *Sales Forecast* method: copies an approved sales forecast's months × (1 + growth %); base month
+    sales is the average posted sales of the previous months (default 3).
+  - *Sales History* method: base month sales = average quantity on posted sales invoices (not Draft /
+    Voided / Cancelled) over the previous N months; month n = base × (1 + growth %)ⁿ.
+  - Items sub category comes from the item category. Lines are editable afterwards; a line with
+    months left at 0 is projected from base and growth.
+- **Production plan** (form 3): generated from an approved demand forecast. Opening stock = stock
+  balances of the item; target closing stock = item reorder level, or *cover months* × next month's
+  demand. Net production = max(0, demand + target closing − opening) and each month's closing carries
+  forward. Recalculated on every save; production line / machine per SKU.
+- **Material requirement** (feeds form 4): explodes the plan's net production through each finished
+  good's active BOM (default first; quantity per × (1 + scrap %)), less stock on hand and open PO
+  quantity (Issued / PartiallyReceived, ordered − received). Finished goods without an active BOM are
+  listed. *Raise purchase requisition* creates one draft PR for the net requirement (required-by =
+  first month needed; line notes carry required / stock / open PO), once per approved plan.
+- API: `api/manufacturing/sales-forecasts`, `demand-forecasts` (`/generate`), `production-plans`
+  (`/generate`, `/{id}/materials`, `/{id}/requisition`), each with `/{id}/submit` and `/{id}/decide`;
+  report `api/manufacturing/material-requirements?productionPlanId=`.
+- Code: `PlanningService`, `PlanningController`, `Schemas/20261223_Planning.sql`; sequences SF / DF / PP.
+- Tests: `ERP.Tests/Manufacturing/PlanningTests.cs`.
+
 ## Assumptions to confirm with the client
 
 | Item | What we did | Why |
@@ -164,9 +194,12 @@ the PO unit price.
 | PO dispatch | Records the send; does not email | No email integration requested yet |
 | Match amounts | PO / GRN / invoice amounts compared at PO price, before tax and freight; freight isn't on the PO | Client form doesn't say how freight is matched |
 | Voucher separation | Preparer, checker and authorizer must be three different people | Client form has three signature roles |
+| Planning approval | One approval step per planning document, by someone other than the preparer | Forms have a status column but no approval levels |
+| Target closing stock | Item reorder level, or months of next month's demand ("cover months") | Form has the column but no rule |
+| Demand from sales history | Average posted invoice quantity over the previous 3 months (changeable) × growth, compounded per month | Form lists "Forecast Method" without defining it |
+| Material requirement | Active BOM (default first) with scrap %; open PO = Issued / Partially received, ordered − received | PR form has stock on hand / open PO / net requirement columns |
 
 ## Still open
 
-- Planning phase: sales forecast, demand forecast, 3-month production plan.
 - Warehouse transfer form fields after QC release.
 - Turning the four settings on for the client's company.
