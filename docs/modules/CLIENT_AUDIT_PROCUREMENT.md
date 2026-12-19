@@ -212,4 +212,4 @@ Returned documents can be edited or deleted, and a used source can't be deleted.
 
 ## Still open
 
-- Turning the four settings on for the client's own company: live has no Khyber / Parley tenant yet. On 2026-12-19 all four were turned on for **TEST Company** (test-qa.tekvers.com, manufacturing QA tenant) to demonstrate the flow; repeat in Settings → Procurement once the client's tenant exists.
+- Client tenants: on 2026-12-19 two tenants were created on live, **Khyber Chemical** and **Parley Cosmetics** (manufacturing, Pakistan, PKR, FY 2026-27 July-June), each with company, built-in roles and all four procurement settings on. They have placeholder domains (`khyber-chemical.local`, `parley-cosmetics.local`) and no users yet: a platform admin opens them from Tenants, and real domains and the client's admin users are still to be set. The four settings are also on for TEST Company (test-qa.tekvers.com) for demos.
