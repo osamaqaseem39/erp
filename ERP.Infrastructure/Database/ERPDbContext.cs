@@ -69,6 +69,8 @@ public class ERPDbContext : DbContext
     public DbSet<TrainingEnrollment> TrainingEnrollments { get; set; }
     public DbSet<HRSettings> HRSettings { get; set; }
     public DbSet<EmployeeAdvance> EmployeeAdvances { get; set; }
+    public DbSet<EmployeeLoan> EmployeeLoans { get; set; }
+    public DbSet<EmployeeLoanInstallment> EmployeeLoanInstallments { get; set; }
     public DbSet<Team> Teams { get; set; }
     public DbSet<ApprovalWorkflow> ApprovalWorkflows { get; set; }
     public DbSet<ApprovalWorkflowStep> ApprovalWorkflowSteps { get; set; }
@@ -827,6 +829,37 @@ public class ERPDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(e => e.EmployeeId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<EmployeeLoan>(entity =>
+        {
+            entity.ToTable("EmployeeLoans", "HRM");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.LoanNumber).IsRequired().HasMaxLength(40);
+            entity.Property(e => e.LoanType).IsRequired().HasMaxLength(30);
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(30);
+            entity.Property(e => e.Purpose).HasMaxLength(500);
+            entity.Property(e => e.Notes).HasMaxLength(2000);
+            entity.Property(e => e.ApprovedBy).HasMaxLength(100);
+            entity.Property(e => e.Principal).HasPrecision(18, 2);
+            entity.Property(e => e.InterestRatePercent).HasPrecision(9, 4);
+            entity.Property(e => e.TotalRepayable).HasPrecision(18, 2);
+            entity.Property(e => e.InstallmentAmount).HasPrecision(18, 2);
+            entity.Property(e => e.RecoveredAmount).HasPrecision(18, 2);
+            entity.HasIndex(e => new { e.TenantId, e.LoanNumber }).IsUnique();
+            entity.HasIndex(e => new { e.TenantId, e.EmployeeId });
+            entity.HasOne(e => e.Employee).WithMany().HasForeignKey(e => e.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasMany(e => e.Schedule).WithOne(s => s.Loan!).HasForeignKey(s => s.LoanId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<EmployeeLoanInstallment>(entity =>
+        {
+            entity.ToTable("EmployeeLoanInstallments", "HRM");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Amount).HasPrecision(18, 2);
+            entity.Property(e => e.PaidAmount).HasPrecision(18, 2);
+            entity.HasIndex(e => new { e.TenantId, e.LoanId, e.Sequence }).IsUnique();
+            entity.HasIndex(e => e.PayrollId);
         });
 
         modelBuilder.Entity<EmployeeAdvance>(entity =>

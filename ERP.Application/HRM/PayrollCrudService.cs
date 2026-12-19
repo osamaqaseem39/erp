@@ -131,6 +131,7 @@ public class PayrollCrudService : ERP.Application.Interfaces.HRM.IPayrollService
 
         entity.IsActive = false;
         entity.UpdatedAt = DateTime.UtcNow;
+        await LoanPayrollRecovery.ReleaseAsync(_db, entity.Id);
         return await _payrolls.UpdateAsync(entity);
     }
 
@@ -184,6 +185,7 @@ public class PayrollCrudService : ERP.Application.Interfaces.HRM.IPayrollService
             entity.Status = "Posted";
             entity.PostedBy = userId == Guid.Empty ? null : userId;
             entity.PostedAt = DateTime.UtcNow;
+            await LoanPayrollRecovery.SettleAsync(_db, entity.Id, userId == Guid.Empty ? null : userId.ToString());
             entity.UpdatedAt = DateTime.UtcNow;
             entity.UpdatedBy = userId == Guid.Empty ? null : userId.ToString();
             return await _payrolls.UpdateAsync(entity);
@@ -235,6 +237,9 @@ public class PayrollCrudService : ERP.Application.Interfaces.HRM.IPayrollService
                 .ToListAsync())
             .ToLookup(s => s.EmployeeId);
 
+        // Loan instalments due by the period end are deducted (and reserved for this run until it posts).
+        var loanDeductions = await LoanPayrollRecovery.ReserveAsync(_db, payroll.Id, tenantId, employeeIds, end);
+
         decimal totalGross = 0, totalDed = 0, totalNet = 0;
         foreach (var emp in employees)
         {
@@ -270,6 +275,12 @@ public class PayrollCrudService : ERP.Application.Interfaces.HRM.IPayrollService
                 if (allowances != 0) breakdown.Add(new PayslipItemDto { Name = "Allowances", Type = "Earning", Amount = allowances });
                 if (otherDed != 0) breakdown.Add(new PayslipItemDto { Name = "Deductions", Type = "Deduction", Amount = otherDed });
                 if (tax != 0) breakdown.Add(new PayslipItemDto { Name = "Income tax", Type = "Tax", Amount = tax });
+            }
+
+            foreach (var loan in loanDeductions[emp.Id])
+            {
+                otherDed += loan.Amount;
+                breakdown.Add(new PayslipItemDto { Name = $"Loan repayment ({loan.LoanNumber})", Type = "Deduction", Amount = loan.Amount });
             }
 
             gross = Math.Round(baseSalary + allowances, 2);
@@ -411,6 +422,7 @@ public class PayrollApprovalHandler : IApprovalCompletionHandler
         var p = await FindAsync(request) ?? throw new NotFoundException("Payroll not found.");
         if (p.Status != PayrollCrudService.PendingApproval) throw new ConflictException($"Payroll is already {p.Status}.");
         p.Status = "Posted";
+        await LoanPayrollRecovery.SettleAsync(_db, p.Id, actorUserId == Guid.Empty ? "system:auto-approve" : actorUserId.ToString());
         p.PostedBy = actorUserId == Guid.Empty ? null : actorUserId;
         p.PostedAt = DateTime.UtcNow;
         p.UpdatedAt = DateTime.UtcNow;
@@ -423,6 +435,7 @@ public class PayrollApprovalHandler : IApprovalCompletionHandler
         var p = await FindAsync(request);
         if (p == null || p.Status != PayrollCrudService.PendingApproval) return;
         p.Status = "Draft";
+        await LoanPayrollRecovery.ReleaseAsync(_db, p.Id);
         p.UpdatedAt = DateTime.UtcNow;
         p.UpdatedBy = actorUserId.ToString();
     }
