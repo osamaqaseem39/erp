@@ -71,6 +71,10 @@ public class ERPDbContext : DbContext
     public DbSet<EmployeeAdvance> EmployeeAdvances { get; set; }
     public DbSet<EmployeeLoan> EmployeeLoans { get; set; }
     public DbSet<EmployeeLoanInstallment> EmployeeLoanInstallments { get; set; }
+    public DbSet<LetterTemplate> LetterTemplates { get; set; }
+    public DbSet<HrLetter> HrLetters { get; set; }
+    public DbSet<EmployeeSeparation> EmployeeSeparations { get; set; }
+    public DbSet<SeparationClearanceItem> SeparationClearanceItems { get; set; }
     public DbSet<Team> Teams { get; set; }
     public DbSet<ApprovalWorkflow> ApprovalWorkflows { get; set; }
     public DbSet<ApprovalWorkflowStep> ApprovalWorkflowSteps { get; set; }
@@ -850,6 +854,56 @@ public class ERPDbContext : DbContext
             entity.HasIndex(e => new { e.TenantId, e.EmployeeId });
             entity.HasOne(e => e.Employee).WithMany().HasForeignKey(e => e.EmployeeId).OnDelete(DeleteBehavior.Restrict);
             entity.HasMany(e => e.Schedule).WithOne(s => s.Loan!).HasForeignKey(s => s.LoanId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<EmployeeSeparation>(entity =>
+        {
+            entity.ToTable("EmployeeSeparations", "HRM");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.SeparationNumber).IsRequired().HasMaxLength(40);
+            entity.Property(e => e.SeparationType).IsRequired().HasMaxLength(30);
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(30);
+            entity.Property(e => e.Reason).HasMaxLength(1000);
+            entity.Property(e => e.ExitInterviewNotes).HasMaxLength(4000);
+            entity.Property(e => e.Notes).HasMaxLength(2000);
+            entity.HasIndex(e => new { e.TenantId, e.SeparationNumber }).IsUnique();
+            entity.HasIndex(e => new { e.TenantId, e.EmployeeId });
+            entity.HasOne(e => e.Employee).WithMany().HasForeignKey(e => e.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasMany(e => e.Clearance).WithOne(c => c.Separation!).HasForeignKey(c => c.SeparationId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<SeparationClearanceItem>(entity =>
+        {
+            entity.ToTable("SeparationClearanceItems", "HRM");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Department).IsRequired().HasMaxLength(60);
+            entity.Property(e => e.Item).IsRequired().HasMaxLength(300);
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.ClearedBy).HasMaxLength(100);
+            entity.Property(e => e.Remarks).HasMaxLength(1000);
+        });
+        modelBuilder.Entity<LetterTemplate>(entity =>
+        {
+            entity.ToTable("LetterTemplates", "HRM");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(150);
+            entity.Property(e => e.LetterType).IsRequired().HasMaxLength(30);
+            entity.Property(e => e.Subject).IsRequired().HasMaxLength(300);
+            entity.Property(e => e.Body).IsRequired();
+            entity.HasIndex(e => new { e.TenantId, e.Name }).IsUnique();
+        });
+        modelBuilder.Entity<HrLetter>(entity =>
+        {
+            entity.ToTable("HrLetters", "HRM");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.LetterNumber).IsRequired().HasMaxLength(40);
+            entity.Property(e => e.LetterType).IsRequired().HasMaxLength(30);
+            entity.Property(e => e.Subject).IsRequired().HasMaxLength(500);
+            entity.Property(e => e.Body).IsRequired();
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(30);
+            entity.Property(e => e.IssuedBy).HasMaxLength(100);
+            entity.Property(e => e.Notes).HasMaxLength(2000);
+            entity.HasIndex(e => new { e.TenantId, e.LetterNumber }).IsUnique();
+            entity.HasIndex(e => new { e.TenantId, e.EmployeeId });
+            entity.HasOne(e => e.Employee).WithMany().HasForeignKey(e => e.EmployeeId).OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<EmployeeLoanInstallment>(entity =>
         {
