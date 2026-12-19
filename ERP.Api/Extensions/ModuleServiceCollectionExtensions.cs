@@ -379,6 +379,7 @@ public static class ModuleServiceCollectionExtensions
         services.AddScoped<ERP.Application.Interfaces.HRM.ILeaveTypeService, LeaveTypeService>();
         services.AddScoped<ERP.Application.Interfaces.HRM.ILeaveBalanceService, LeaveBalanceService>();
         services.AddScoped<ERP.Application.HRM.IEmployeeAdvanceService, ERP.Application.HRM.EmployeeAdvanceService>();
+        services.AddScoped<ERP.Application.HRM.IShiftService, ERP.Application.HRM.ShiftService>();
         services.AddScoped<ERP.Application.HRM.IEmployeeDocumentService, ERP.Application.HRM.EmployeeDocumentService>();
         services.AddSingleton<ERP.Shared.Abstractions.IEmployeeDocumentStorage>(sp =>
         {
