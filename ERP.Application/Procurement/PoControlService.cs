@@ -78,12 +78,44 @@ public sealed class PoControlService : IPoControlService
     private readonly ERPDbContext _db;
     private readonly ICoreSettingsService _settings;
     private readonly IVendorSelectionService? _vendorSelection;
+    private readonly ERP.Application.Core.IApprovalEngine? _approvals;
 
-    public PoControlService(ERPDbContext db, ICoreSettingsService settings, IVendorSelectionService? vendorSelection = null)
+    /// <summary>Document type under which PO approvals are mirrored into the central approval inbox (QAAE).</summary>
+    public const string PoDocType = "proc.po";
+
+    public PoControlService(ERPDbContext db, ICoreSettingsService settings, IVendorSelectionService? vendorSelection = null,
+        ERP.Application.Core.IApprovalEngine? approvals = null)
     {
         _db = db;
         _settings = settings;
         _vendorSelection = vendorSelection;
+        _approvals = approvals;
+    }
+
+    /// <summary>
+    /// Mirrors the PO's approval round into the central approval inbox. The hierarchy here stays the record;
+    /// the engine only lists the PO for whoever can decide its current step.
+    /// </summary>
+    private async Task SyncInboxAsync(PurchaseOrder po, List<PurchaseOrderApprovalStep> round, string status, string action,
+        Guid userId, string? comments)
+    {
+        if (_approvals == null) return;
+        var applicable = round.Where(s => s.Decision != "Not Required").OrderBy(s => s.Sequence).ToList();
+        var current = applicable.FindIndex(s => s.Decision == "Pending");
+        await _approvals.SyncExternalAsync(new ERP.Application.Core.ExternalApprovalSync
+        {
+            DocumentType = PoDocType,
+            DocumentId = po.Id,
+            CompanyId = po.CompanyId == Guid.Empty ? null : po.CompanyId,
+            Title = $"Purchase order {po.PurchaseOrderNumber}",
+            Amount = po.TotalAmount,
+            StepNames = applicable.Select(s => s.Role).ToList(),
+            CurrentStepIndex = current < 0 ? Math.Max(0, applicable.Count - 1) : current,
+            Status = status,
+            Action = action,
+            ActorUserId = userId,
+            Comments = comments
+        }, po.TenantId);
     }
 
     // ================= approval hierarchy =================
@@ -127,6 +159,7 @@ public sealed class PoControlService : IPoControlService
         po.ApprovalStatus = "Pending";
         po.UpdatedBy = userId.ToString();
         po.UpdatedAt = DateTime.UtcNow;
+        await SyncInboxAsync(po, steps, "Pending", round == 1 ? "Submitted" : "Resubmitted", userId, null);
         await _db.SaveChangesAsync();
         return await ToStepDtosAsync(steps, tenantId);
     }
@@ -198,6 +231,13 @@ public sealed class PoControlService : IPoControlService
         }
         po.UpdatedBy = uid;
         po.UpdatedAt = DateTime.UtcNow;
+        var (inboxStatus, inboxAction) = decision switch
+        {
+            "Rejected" => ("Rejected", "Rejected"),
+            "Returned for Revision" => ("Returned", "Returned"),
+            _ => (po.ApprovalStatus == "Approved" ? "Approved" : "Pending", "Approved")
+        };
+        await SyncInboxAsync(po, round, inboxStatus, inboxAction, userId, step.Comments);
         await _db.SaveChangesAsync();
         return (await ToStepDtosAsync([step], tenantId))[0];
     }
@@ -971,4 +1011,44 @@ public sealed class PoControlService : IPoControlService
     private static string? NullIfBlank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
     private static string Dash(string? s) => string.IsNullOrWhiteSpace(s) ? "-" : s;
     private static string FirstNonBlank(params string?[] values) => values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)) ?? "-";
+}
+
+/// <summary>
+/// Lets the central approval inbox decide a PO's current hierarchy step (document type "proc.po").
+/// The PO hierarchy (client PO Approval Workflow form) stays the record and enforces its own rules.
+/// </summary>
+public sealed class PoApprovalBridge : ERP.Application.Core.IExternalApprovalDelegate
+{
+    private readonly IServiceProvider _services;
+    private readonly ERPDbContext _db;
+
+    // IPoControlService depends on the engine, which depends on this handler: resolve it lazily.
+    public PoApprovalBridge(IServiceProvider services, ERPDbContext db)
+    {
+        _services = services;
+        _db = db;
+    }
+
+    public string DocumentType => PoControlService.PoDocType;
+
+    public async Task DecideCurrentStepAsync(ERP.Domain.Core.ApprovalRequest request, string decision, string? comments, Guid userId)
+    {
+        var steps = await _db.Set<PurchaseOrderApprovalStep>().AsNoTracking()
+            .Where(s => s.PurchaseOrderId == request.DocumentId && s.TenantId == request.TenantId).ToListAsync();
+        var latest = steps.Count == 0 ? 0 : steps.Max(s => s.Round);
+        var current = steps.Where(s => s.Round == latest && s.Decision == "Pending").OrderBy(s => s.Sequence).FirstOrDefault()
+            ?? throw new ConflictException("This purchase order has no approval step waiting for a decision.");
+        var poDecision = decision switch
+        {
+            "Approve" => "Approved",
+            "Reject" => "Rejected",
+            _ => "Returned for Revision"
+        };
+        var svc = (IPoControlService)_services.GetService(typeof(IPoControlService))!;
+        await svc.DecideStepAsync(current.Id, new PoApprovalDecisionDto { Decision = poDecision, Comments = comments }, request.TenantId, userId);
+    }
+
+    // The PO service applies outcomes itself; nothing to do when the engine completes.
+    public Task OnApprovedAsync(ERP.Domain.Core.ApprovalRequest request, Guid actorUserId) => Task.CompletedTask;
+    public Task OnRejectedAsync(ERP.Domain.Core.ApprovalRequest request, Guid actorUserId, string? comments) => Task.CompletedTask;
 }

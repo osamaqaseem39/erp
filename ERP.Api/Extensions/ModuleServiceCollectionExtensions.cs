@@ -398,6 +398,7 @@ public static class ModuleServiceCollectionExtensions
         services.AddScoped<ERP.Application.Core.IApprovalCompletionHandler, ERP.Application.HRM.LeaveApprovalHandler>();
         services.AddScoped<ERP.Application.Core.IApprovalCompletionHandler, ERP.Application.HRM.EmployeeAdvanceApprovalHandler>();
         services.AddScoped<ERP.Application.Core.IApprovalCompletionHandler, ERP.Application.HRM.PayrollApprovalHandler>();
+        services.AddScoped<ERP.Application.Core.IApprovalCompletionHandler, ERP.Application.Procurement.PoApprovalBridge>();
         return services;
     }
 

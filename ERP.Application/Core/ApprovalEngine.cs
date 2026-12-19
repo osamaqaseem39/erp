@@ -18,8 +18,39 @@ public interface IApprovalCompletionHandler
     Task OnRejectedAsync(ApprovalRequest request, Guid actorUserId, string? comments);
 }
 
+/// <summary>
+/// A module that keeps its own approval hierarchy as the record (e.g. the client's PO approval form) and only
+/// mirrors it into the engine for the central inbox. Inbox decisions are forwarded here; the module applies its
+/// own rules and reports the new state back through <see cref="IApprovalEngine.SyncExternalAsync"/>.
+/// </summary>
+public interface IExternalApprovalDelegate : IApprovalCompletionHandler
+{
+    /// <param name="decision">Approve, Reject or Return.</param>
+    Task DecideCurrentStepAsync(ApprovalRequest request, string decision, string? comments, Guid userId);
+}
+
+/// <summary>State of a module-owned approval, mirrored into the engine.</summary>
+public class ExternalApprovalSync
+{
+    public string DocumentType { get; set; } = string.Empty;
+    public Guid DocumentId { get; set; }
+    public Guid? CompanyId { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public decimal? Amount { get; set; }
+    public IReadOnlyList<string> StepNames { get; set; } = Array.Empty<string>();
+    public int CurrentStepIndex { get; set; }
+    /// <summary>Pending, Approved, Rejected or Returned.</summary>
+    public string Status { get; set; } = "Pending";
+    /// <summary>History entry: Submitted, Resubmitted, Approved, Rejected or Returned.</summary>
+    public string Action { get; set; } = "Submitted";
+    public Guid ActorUserId { get; set; }
+    public string? Comments { get; set; }
+}
+
 public interface IApprovalEngine
 {
+    /// <summary>Mirrors a module-owned approval into the engine (no save; the module saves with its own changes).</summary>
+    Task SyncExternalAsync(ExternalApprovalSync sync, Guid tenantId);
     /// <summary>Adds the request to the context without saving (lets callers save it with their own changes).</summary>
     Task<ApprovalRequest> StageAsync(SubmitApprovalDto dto, Guid tenantId, Guid userId);
     Task<ApprovalRequestDto> SubmitAsync(SubmitApprovalDto dto, Guid tenantId, Guid userId);
@@ -179,6 +210,14 @@ public class ApprovalEngine : IApprovalEngine
         var req = await LoadAsync(requestId, tenantId);
         if (req.Status != Pending) throw new ConflictException($"Request is {req.Status}; it cannot be decided.");
 
+        if (_handlers.TryGetValue(req.DocumentType, out var owner) && owner is IExternalApprovalDelegate external)
+        {
+            // The module owns the hierarchy and its governance rules; it syncs the outcome back.
+            try { await external.DecideCurrentStepAsync(req, decision, dto.Comments, userId); }
+            catch { _db.ChangeTracker.Clear(); throw; }
+            return (await GetAsync(req.Id, tenantId))!;
+        }
+
         // §5.7 governance: self-approval restriction and maker-checker separation.
         if (req.RequestedByUserId == userId)
             throw new ForbiddenException("You cannot decide a request you submitted.");
@@ -251,6 +290,7 @@ public class ApprovalEngine : IApprovalEngine
     public async Task<ApprovalRequestDto> ResubmitAsync(Guid requestId, ResubmitApprovalDto dto, Guid tenantId, Guid userId)
     {
         var req = await LoadAsync(requestId, tenantId);
+        EnsureNotExternal(req, "resubmitted");
         if (req.Status != "Returned") throw new ConflictException("Only returned requests can be resubmitted.");
         if (req.RequestedByUserId != userId) throw new ForbiddenException("Only the requester can resubmit.");
         if (dto.Amount.HasValue) req.Amount = dto.Amount;
@@ -266,6 +306,7 @@ public class ApprovalEngine : IApprovalEngine
     public async Task<ApprovalRequestDto> CancelAsync(Guid requestId, string? comments, Guid tenantId, Guid userId)
     {
         var req = await LoadAsync(requestId, tenantId);
+        EnsureNotExternal(req, "cancelled");
         if (req.Status is not (Pending or "Returned")) throw new ConflictException($"Request is {req.Status}; it cannot be cancelled.");
         if (req.RequestedByUserId != userId) throw new ForbiddenException("Only the requester can cancel.");
         AddAction(req, "Cancelled", userId, null, comments);
@@ -294,6 +335,53 @@ public class ApprovalEngine : IApprovalEngine
     public Task<bool> HasOpenRequestAsync(string documentType, Guid documentId, Guid tenantId) =>
         _db.ApprovalRequests.AnyAsync(r => r.TenantId == tenantId && r.DocumentType == documentType
             && r.DocumentId == documentId && (r.Status == Pending || r.Status == "Returned"));
+
+    private void EnsureNotExternal(ApprovalRequest req, string verb)
+    {
+        if (_handlers.TryGetValue(req.DocumentType, out var h) && h is IExternalApprovalDelegate)
+            throw new ConflictException($"This request follows its document's own approval hierarchy; it is {verb} from the document itself.");
+    }
+
+    public async Task SyncExternalAsync(ExternalApprovalSync sync, Guid tenantId)
+    {
+        if (tenantId == Guid.Empty) throw new ValidationException("Tenant is required.");
+        var req = _db.ApprovalRequests.Local.FirstOrDefault(r => r.TenantId == tenantId && r.DocumentType == sync.DocumentType
+                      && r.DocumentId == sync.DocumentId && (r.Status == Pending || r.Status == "Returned"))
+                  ?? await _db.ApprovalRequests.Include(r => r.Actions).FirstOrDefaultAsync(r => r.TenantId == tenantId
+                      && r.DocumentType == sync.DocumentType && r.DocumentId == sync.DocumentId
+                      && (r.Status == Pending || r.Status == "Returned"));
+        if (req == null)
+        {
+            if (sync.Action is not ("Submitted" or "Resubmitted")) return; // nothing mirrored (e.g. submitted before the bridge)
+            req = new ApprovalRequest
+            {
+                Id = Guid.NewGuid(), TenantId = tenantId, CompanyId = sync.CompanyId, DocumentType = sync.DocumentType,
+                DocumentId = sync.DocumentId, RequestedByUserId = sync.ActorUserId, SubmittedAt = DateTime.UtcNow,
+                CreatedBy = sync.ActorUserId.ToString()
+            };
+            _db.ApprovalRequests.Add(req);
+        }
+
+        if (sync.Action is "Submitted" or "Resubmitted")
+        {
+            req.StepsJson = JsonSerializer.Serialize(sync.StepNames.Select(n => new Step(n, "Any", null, null)).ToList());
+            req.SubmittedAt = DateTime.UtcNow;
+            req.CurrentStepIndex = sync.CurrentStepIndex;
+        }
+        req.Title = sync.Title;
+        req.Amount = sync.Amount;
+        var stepCount = Steps(req).Count;
+        // History records the step that was decided; then move to the module's current step.
+        AddAction(req, sync.Action, sync.ActorUserId, null, sync.Comments);
+        req.CurrentStepIndex = Math.Clamp(sync.CurrentStepIndex, 0, Math.Max(0, stepCount - 1));
+        req.Summary = req.CurrentStepIndex < stepCount && sync.Status == Pending
+            ? $"Step {req.CurrentStepIndex + 1} of {stepCount}: {Steps(req)[req.CurrentStepIndex].Name}"
+            : req.Summary;
+        req.Status = sync.Status;
+        req.CompletedAt = sync.Status is Pending or "Returned" ? null : DateTime.UtcNow;
+        req.UpdatedAt = DateTime.UtcNow;
+        req.UpdatedBy = sync.ActorUserId.ToString();
+    }
 
     /// <summary>Authority from the database (not token claims): named user, role holder, or an active delegate of either.</summary>
     private async Task<(bool allowed, Guid? onBehalfOf)> ResolveAuthorityAsync(Step step, Guid userId, ApprovalRequest req)
@@ -399,6 +487,8 @@ public class ApprovalEngine : IApprovalEngine
         if (string.IsNullOrWhiteSpace(dto.DocumentType)) throw new ValidationException("Document type is required.");
         if (string.IsNullOrWhiteSpace(dto.Name)) throw new ValidationException("Name is required.");
         if (dto.Steps.Count == 0) throw new ValidationException("At least one step is required.");
+        if (_handlers.TryGetValue(dto.DocumentType.Trim(), out var h) && h is IExternalApprovalDelegate)
+            throw new ValidationException($"'{dto.DocumentType}' approvals follow their own fixed hierarchy and can't be configured here.");
         if (dto.AutoApproveMaxAmount is < 0) throw new ValidationException("Auto-approve limit cannot be negative.");
         if (dto.StepDueHours is <= 0) throw new ValidationException("Step due hours must be positive.");
         foreach (var s in dto.Steps)
