@@ -94,10 +94,18 @@ public class ShiftAttendanceSummaryDto
     public int LeaveDays { get; set; }
     public int OffDays { get; set; }
     public int HolidayDays { get; set; }
+    public int EarlyLeaveDays { get; set; }
+    public int MissingCheckOutDays { get; set; }
     public int WorkedMinutes { get; set; }
     public int LateMinutes { get; set; }
     public int EarlyLeaveMinutes { get; set; }
     public int OvertimeMinutes { get; set; }
+    /// <summary>Attendance policy applied, if any.</summary>
+    public string? PolicyName { get; set; }
+    /// <summary>Days of pay to deduct under the policy (absent + half days + late/early blocks).</summary>
+    public decimal DeductionDays { get; set; }
+    /// <summary>Late and early minutes to deduct pro-rata, when the policy says so.</summary>
+    public int DeductionMinutes { get; set; }
 }
 
 public class AttendanceSheetDto

@@ -57,6 +57,7 @@ public class ERPDbContext : DbContext
     public DbSet<ShiftAssignment> ShiftAssignments { get; set; }
     public DbSet<HolidayCalendar> HolidayCalendars { get; set; }
     public DbSet<Holiday> Holidays { get; set; }
+    public DbSet<AttendancePolicy> AttendancePolicies { get; set; }
     public DbSet<LeaveType> LeaveTypes { get; set; }
     public DbSet<LeaveRequest> LeaveRequests { get; set; }
     public DbSet<LeaveBalance> LeaveBalances { get; set; }
@@ -1153,6 +1154,19 @@ public class ERPDbContext : DbContext
             entity.Property(e => e.Notes).HasMaxLength(500);
             entity.HasIndex(e => new { e.TenantId, e.HolidayCalendarId, e.Date });
             entity.HasOne(e => e.HolidayCalendar).WithMany(c => c.Holidays).HasForeignKey(e => e.HolidayCalendarId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AttendancePolicy>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Code).HasMaxLength(20);
+            entity.Property(e => e.Description).HasMaxLength(500);
+            entity.Property(e => e.Designation).HasMaxLength(100);
+            entity.Property(e => e.EmploymentType).HasMaxLength(50);
+            foreach (var p in new[] { nameof(AttendancePolicy.LateDeductionDays), nameof(AttendancePolicy.EarlyDeductionDays),
+                         nameof(AttendancePolicy.AbsentDeductionDays), nameof(AttendancePolicy.HalfDayDeductionDays) })
+                entity.Property(p).HasPrecision(5, 2);
         });
 
         modelBuilder.Entity<ShiftAssignment>(entity =>

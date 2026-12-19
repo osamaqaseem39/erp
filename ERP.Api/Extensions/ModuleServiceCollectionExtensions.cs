@@ -381,6 +381,7 @@ public static class ModuleServiceCollectionExtensions
         services.AddScoped<ERP.Application.HRM.IEmployeeAdvanceService, ERP.Application.HRM.EmployeeAdvanceService>();
         services.AddScoped<ERP.Application.HRM.IShiftService, ERP.Application.HRM.ShiftService>();
         services.AddScoped<ERP.Application.HRM.IHolidayService, ERP.Application.HRM.HolidayService>();
+        services.AddScoped<ERP.Application.HRM.IAttendancePolicyService, ERP.Application.HRM.AttendancePolicyService>();
         services.AddScoped<ERP.Application.HRM.IEmployeeDocumentService, ERP.Application.HRM.EmployeeDocumentService>();
         services.AddSingleton<ERP.Shared.Abstractions.IEmployeeDocumentStorage>(sp =>
         {
