@@ -315,6 +315,9 @@ public class ShiftService : IShiftService
                         && l.Status == "Approved" && l.StartDate.Date <= t && l.EndDate.Date >= f)
             .ToListAsync();
 
+        var holidays = await HolidayService.ForEmployeesAsync(_db, tenantId,
+            employees.Select(e => (e.Id, e.WorkLocationId)).ToList(), f, t);
+
         var companyZone = await CompanyZoneAsync(tenantId);
         var sheet = new AttendanceSheetDto { From = f, To = t };
 
@@ -331,7 +334,8 @@ public class ShiftService : IShiftService
                 var a = empAssignments.FirstOrDefault(x => x.EffectiveFrom <= d && (x.EffectiveTo == null || x.EffectiveTo >= d));
                 var shift = a != null && shifts.TryGetValue(a.ShiftId, out var s) ? s : defaultShift;
                 var onLeave = empLeaves.Any(l => l.StartDate.Date <= d && l.EndDate.Date >= d);
-                var day = Evaluate(d, shift, empEntries, onLeave, companyZone);
+                var holiday = holidays.TryGetValue(emp.Id, out var hd) && hd.TryGetValue(d, out var h) ? h : null;
+                var day = Evaluate(d, shift, empEntries, onLeave, companyZone, holiday);
                 day.EmployeeId = emp.Id;
                 day.EmployeeName = name;
                 day.EmployeeCode = emp.EmployeeCode;
@@ -344,10 +348,13 @@ public class ShiftService : IShiftService
     }
 
     /// <summary>Evaluates one employee-day against a shift. Public for tests.</summary>
-    public static AttendanceDayDto Evaluate(DateTime date, Shift? shift, IEnumerable<TimeEntry> entries, bool onLeave, TimeZoneInfo fallbackZone)
+    /// <param name="holiday">A holiday that applies to this employee and day (full or half day), if any.</param>
+    public static AttendanceDayDto Evaluate(DateTime date, Shift? shift, IEnumerable<TimeEntry> entries, bool onLeave, TimeZoneInfo fallbackZone,
+        Holiday? holiday = null)
     {
         var zone = shift?.TimeZone != null && TryZone(shift.TimeZone, out var z) ? z : fallbackZone;
-        var day = new AttendanceDayDto { Date = date.Date, ShiftName = shift?.ShiftName };
+        var day = new AttendanceDayDto { Date = date.Date, ShiftName = shift?.ShiftName, HolidayName = holiday?.Name };
+        var halfHoliday = holiday is { IsHalfDay: true };
 
         DateTime windowStart, windowEnd, start = default, end = default;
         if (shift != null)
@@ -356,6 +363,12 @@ public class ShiftService : IShiftService
             end = date.Date + shift.EndTime;
             if (shift.IsOvernight || end <= start) end = end.AddDays(1);
             day.ScheduledMinutes = Math.Max(0, (int)(end - start).TotalMinutes - shift.BreakMinutes);
+            if (halfHoliday)
+            {
+                // Half working day: the shift ends halfway, with no break.
+                end = start.AddMinutes((end - start).TotalMinutes / 2);
+                day.ScheduledMinutes = (int)(end - start).TotalMinutes;
+            }
             // Punches belong to this shift from 4h before it starts until the next day's window opens.
             windowStart = start.AddHours(-4);
             windowEnd = windowStart.AddDays(1);
@@ -390,11 +403,11 @@ public class ShiftService : IShiftService
             return day;
         }
 
-        var net = Math.Max(0, gross - (gross > shift.BreakMinutes ? shift.BreakMinutes : 0));
+        var breakMinutes = halfHoliday ? 0 : shift.BreakMinutes;
+        var net = Math.Max(0, gross - (gross > breakMinutes ? breakMinutes : 0));
         day.WorkedMinutes = net;
         var isOff = OffDays(shift.WeeklyOffDays).Contains(date.DayOfWeek);
 
-        if (onLeave && local.Count == 0) { day.Status = "OnLeave"; return day; }
         if (isOff)
         {
             day.ScheduledMinutes = 0;
@@ -403,6 +416,15 @@ public class ShiftService : IShiftService
             day.OvertimeMinutes = net;
             return day;
         }
+        if (holiday != null && !halfHoliday)
+        {
+            day.ScheduledMinutes = 0;
+            if (local.Count == 0) { day.Status = "Holiday"; return day; }
+            day.Status = "WorkedOnHoliday";
+            day.OvertimeMinutes = net;
+            return day;
+        }
+        if (onLeave && local.Count == 0) { day.Status = "OnLeave"; return day; }
         if (local.Count == 0) { day.Status = "Absent"; return day; }
 
         var firstIn = local[0].In;
@@ -419,7 +441,7 @@ public class ShiftService : IShiftService
         var extra = net - day.ScheduledMinutes;
         if (extra > 0 && extra >= Math.Max(1, shift.OvertimeAfterMinutes)) day.OvertimeMinutes = extra;
 
-        var halfDay = shift.HalfDayMinutes > 0 ? shift.HalfDayMinutes : day.ScheduledMinutes / 2;
+        var halfDay = shift.HalfDayMinutes > 0 && !halfHoliday ? shift.HalfDayMinutes : day.ScheduledMinutes / 2;
         if (!day.MissingCheckOut && net < halfDay) day.Status = "HalfDay";
         else if (day.LateMinutes > 0) day.Status = "Late";
         else day.Status = "Present";
@@ -437,6 +459,8 @@ public class ShiftService : IShiftService
             case "OnLeave": s.LeaveDays++; break;
             case "WeeklyOff": s.OffDays++; break;
             case "WorkedOnOff": s.OffDays++; break;
+            case "Holiday": s.HolidayDays++; break;
+            case "WorkedOnHoliday": s.HolidayDays++; break;
             case "NoShift": if (d.WorkedMinutes > 0) s.PresentDays++; break;
         }
         s.WorkedMinutes += d.WorkedMinutes;
