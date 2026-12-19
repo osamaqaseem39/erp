@@ -29,6 +29,11 @@ public class RecoverEmployeeAdvanceDto
     public string? Notes { get; set; }
 }
 
+public class EmployeeAdvanceDecisionDto
+{
+    public string? Comments { get; set; }
+}
+
 public class TeamDto
 {
     public Guid Id { get; set; }

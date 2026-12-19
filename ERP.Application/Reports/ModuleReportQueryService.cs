@@ -701,7 +701,8 @@ public sealed class ModuleReportQueryService : IModuleReportQueryService
     private async Task<object> EmployeeAdvanceAsync(Guid tenantId)
     {
         var rows = await _db.EmployeeAdvances.AsNoTracking()
-            .Where(a => a.TenantId == tenantId && a.Status != "Closed" && a.Status != "Cancelled")
+            .Where(a => a.TenantId == tenantId && a.Status != "Closed" && a.Status != "Cancelled"
+                && a.Status != "PendingApproval" && a.Status != "Rejected")
             .OrderByDescending(a => a.AdvanceDate).Take(5000).ToListAsync();
         var lines = rows.Select(a => new
         {
