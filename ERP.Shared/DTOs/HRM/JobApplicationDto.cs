@@ -11,6 +11,13 @@ public class JobApplicationDto : BaseDto
     public string CoverLetter { get; set; } = string.Empty;
     public string ResumePath { get; set; } = string.Empty;
     public string? Notes { get; set; }
+    public string? Source { get; set; }
+    public string? TrackingCode { get; set; }
+    public string? ResumeFileName { get; set; }
+    public DateTime? ConsentAt { get; set; }
+    public DateTime? RetainUntil { get; set; }
+    public DateTime? ErasedAt { get; set; }
+    public bool HasCv => !string.IsNullOrWhiteSpace(ResumePath);
 }
 
 public class CreateJobApplicationDto : CreateDto

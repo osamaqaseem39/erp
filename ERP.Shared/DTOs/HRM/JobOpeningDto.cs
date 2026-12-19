@@ -19,6 +19,8 @@ public class JobOpeningDto : BaseDto
     public string? Requirements { get; set; }
     public string? Responsibilities { get; set; }
     public string? Benefits { get; set; }
+    public bool IsPublished { get; set; }
+    public DateTime? PublishedAt { get; set; }
     public Guid? HiringManagerId { get; set; }
 }
 

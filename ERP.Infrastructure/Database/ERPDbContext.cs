@@ -65,6 +65,7 @@ public class ERPDbContext : DbContext
     public DbSet<JobApplication> JobApplications { get; set; }
     public DbSet<Candidate> Candidates { get; set; }
     public DbSet<Interview> Interviews { get; set; }
+    public DbSet<CareerSite> CareerSites { get; set; }
     public DbSet<Training> Trainings { get; set; }
     public DbSet<TrainingEnrollment> TrainingEnrollments { get; set; }
     public DbSet<HRSettings> HRSettings { get; set; }
@@ -1251,6 +1252,10 @@ public class ERPDbContext : DbContext
             entity.Property(e => e.ResumeUrl).IsRequired().HasMaxLength(1000);
             entity.Property(e => e.Status).IsRequired().HasMaxLength(50).HasDefaultValue("Applied");
             entity.Property(e => e.Notes).HasMaxLength(1000);
+            entity.Property(e => e.Source).HasMaxLength(100);
+            entity.Property(e => e.TrackingCode).HasMaxLength(20);
+            entity.Property(e => e.ResumeFileName).HasMaxLength(260);
+            entity.HasIndex(e => e.TrackingCode);
             
             entity.HasOne(e => e.JobOpening)
                 .WithMany(jo => jo.JobApplications)
@@ -1261,6 +1266,22 @@ public class ERPDbContext : DbContext
                 .WithMany(c => c.JobApplications)
                 .HasForeignKey(e => e.CandidateId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<CareerSite>(entity =>
+        {
+            entity.ToTable("CareerSites", "HRM");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Slug).IsRequired().HasMaxLength(60);
+            entity.HasIndex(e => e.Slug).IsUnique();
+            entity.HasIndex(e => e.TenantId).IsUnique();
+            entity.Property(e => e.DisplayName).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.Headline).HasMaxLength(300);
+            entity.Property(e => e.About).HasMaxLength(4000);
+            entity.Property(e => e.BrandColor).HasMaxLength(20);
+            entity.Property(e => e.LogoUrl).HasMaxLength(500);
+            entity.Property(e => e.ContactEmail).HasMaxLength(255);
+            entity.Property(e => e.ConsentText).IsRequired().HasMaxLength(2000);
         });
 
         // Configure Candidate

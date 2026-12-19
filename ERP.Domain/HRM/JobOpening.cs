@@ -23,6 +23,9 @@ public class JobOpening : BaseEntity
     public string? Responsibilities { get; set; }
     public string? Benefits { get; set; }
     public Guid? HiringManagerId { get; set; }
+    /// <summary>Listed on the public career portal (Questech HRMS §5).</summary>
+    public bool IsPublished { get; set; }
+    public DateTime? PublishedAt { get; set; }
     
     // Navigation properties
     public ICollection<JobApplication> JobApplications { get; set; } = new List<JobApplication>();

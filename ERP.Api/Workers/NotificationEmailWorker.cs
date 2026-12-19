@@ -28,6 +28,9 @@ public sealed class NotificationEmailWorker : BackgroundService
                     // Overdue task reminders become notifications first, so they go out in the same tick.
                     await scope.ServiceProvider.GetRequiredService<ERP.Application.Workplace.IWorkTaskService>()
                         .NotifyOverdueAsync(DateTime.UtcNow, stoppingToken);
+                    // Career-portal retention: erase applicants' personal data past the company's retention period.
+                    await scope.ServiceProvider.GetRequiredService<ERP.Application.HRM.ICareerPortalService>()
+                        .EraseExpiredAsync(DateTime.UtcNow, stoppingToken);
                     var svc = scope.ServiceProvider.GetRequiredService<IUserNotificationService>();
                     if (_config.GetValue("Notifications:EmailEnabled", true))
                         await svc.DispatchEmailsAsync(50, stoppingToken);
