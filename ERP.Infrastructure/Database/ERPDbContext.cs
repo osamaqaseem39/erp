@@ -54,6 +54,9 @@ public class ERPDbContext : DbContext
     public DbSet<Benefit> Benefits { get; set; }
     public DbSet<EmployeeBenefitEnrollment> EmployeeBenefitEnrollments { get; set; }
     public DbSet<Shift> Shifts { get; set; }
+    public DbSet<ShiftAssignment> ShiftAssignments { get; set; }
+    public DbSet<HolidayCalendar> HolidayCalendars { get; set; }
+    public DbSet<Holiday> Holidays { get; set; }
     public DbSet<LeaveType> LeaveTypes { get; set; }
     public DbSet<LeaveRequest> LeaveRequests { get; set; }
     public DbSet<LeaveBalance> LeaveBalances { get; set; }
@@ -958,6 +961,36 @@ public class ERPDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.Property(e => e.ShiftName).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Code).HasMaxLength(20);
+            entity.Property(e => e.WeeklyOffDays).IsRequired().HasMaxLength(40);
+            entity.Property(e => e.TimeZone).HasMaxLength(64);
+        });
+
+        modelBuilder.Entity<HolidayCalendar>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Code).HasMaxLength(20);
+            entity.Property(e => e.Description).HasMaxLength(500);
+        });
+
+        modelBuilder.Entity<Holiday>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(150);
+            entity.Property(e => e.HolidayType).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Notes).HasMaxLength(500);
+            entity.HasIndex(e => new { e.TenantId, e.HolidayCalendarId, e.Date });
+            entity.HasOne(e => e.HolidayCalendar).WithMany(c => c.Holidays).HasForeignKey(e => e.HolidayCalendarId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ShiftAssignment>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Notes).HasMaxLength(500);
+            entity.HasIndex(e => new { e.TenantId, e.EmployeeId, e.EffectiveFrom });
+            entity.HasOne(e => e.Employee).WithMany().HasForeignKey(e => e.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.Shift).WithMany().HasForeignKey(e => e.ShiftId).OnDelete(DeleteBehavior.Restrict);
         });
 
         // Configure LeaveType

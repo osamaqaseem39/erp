@@ -1,4 +1,6 @@
 using ERP.Application.Common;
+using ERP.Application.Core;
+using ERP.Shared.DTOs.Core;
 using ERP.Application.Interfaces.HRM;
 using ERP.Domain.HRM;
 using ERP.Infrastructure.Interfaces.HRM;
@@ -17,11 +19,17 @@ public class LeaveService : ILeaveService
             ["Cancelled"] = Array.Empty<string>()
         };
 
-    private readonly ILeaveRequestRepository _repository;
+    public const string LeaveDocType = "hrm.leave";
 
-    public LeaveService(ILeaveRequestRepository repository)
+    private readonly ILeaveRequestRepository _repository;
+    private readonly IApprovalEngine? _approvals;
+
+    /// <param name="approvals">QAAE (baseline MoM §5). When present, new leaves route through it; leaves created
+    /// before it (no open approval request) keep the direct approve/reject path.</param>
+    public LeaveService(ILeaveRequestRepository repository, IApprovalEngine? approvals = null)
     {
         _repository = repository;
+        _approvals = approvals;
     }
 
     public Task<LeaveRequestDto> AddLeaveRequestAsync(CreateLeaveRequestDto dto)
@@ -38,6 +46,30 @@ public class LeaveService : ILeaveService
         if (userId != Guid.Empty)
             entity.CreatedBy = userId.ToString();
         var createdId = await _repository.CreateAsync(entity);
+
+        var requester = userId != Guid.Empty ? userId : Guid.TryParse(dto.CreatedBy, out var c) ? c : Guid.Empty;
+        if (_approvals != null && requester != Guid.Empty)
+        {
+            try
+            {
+                // Amount = days, so a workflow can add steps (e.g. HR) for longer leaves via MinAmount.
+                await _approvals.SubmitAsync(new SubmitApprovalDto
+                {
+                    DocumentType = LeaveDocType,
+                    DocumentId = createdId,
+                    CompanyId = entity.CompanyId == Guid.Empty ? null : entity.CompanyId,
+                    Title = $"Leave: {entity.DaysRequested:0.##} day(s) {entity.StartDate:yyyy-MM-dd}..{entity.EndDate:yyyy-MM-dd}",
+                    Summary = entity.Reason,
+                    Amount = entity.DaysRequested
+                }, tenantId, requester);
+            }
+            catch
+            {
+                await _repository.DeleteAsync(createdId, tenantId);
+                throw;
+            }
+        }
+
         var createdEntity = await _repository.GetByIdAsync(createdId, tenantId)
             ?? throw new InvalidOperationException("Leave request was created but could not be reloaded.");
         return MapToDto(createdEntity);
@@ -58,6 +90,13 @@ public class LeaveService : ILeaveService
     {
         if (approverId == Guid.Empty)
             throw new ArgumentException("Approver is required.", nameof(approverId));
+
+        if (_approvals != null && await _approvals.HasOpenRequestAsync(LeaveDocType, dto.LeaveRequestId, tenantId))
+        {
+            await _approvals.DecideByDocumentAsync(LeaveDocType, dto.LeaveRequestId,
+                new ApprovalDecisionDto { Decision = "Approve", Comments = dto.Notes }, tenantId, approverId);
+            return MapToDto(await RequireScopedAsync(dto.LeaveRequestId, tenantId));
+        }
 
         var entity = await RequireScopedAsync(dto.LeaveRequestId, tenantId);
         if (!DocumentWorkflow.CanTransition(entity.Status, "Approved", Transitions))
@@ -81,6 +120,15 @@ public class LeaveService : ILeaveService
     {
         if (rejectedBy == Guid.Empty)
             throw new ArgumentException("Rejector is required.", nameof(rejectedBy));
+
+        if (_approvals != null && await _approvals.HasOpenRequestAsync(LeaveDocType, dto.LeaveRequestId, tenantId))
+        {
+            var why = string.IsNullOrWhiteSpace(dto.Reason) ? dto.Comments : dto.Reason;
+            await _approvals.DecideByDocumentAsync(LeaveDocType, dto.LeaveRequestId,
+                new ApprovalDecisionDto { Decision = "Reject", Comments = string.IsNullOrWhiteSpace(why) ? "Rejected" : why },
+                tenantId, rejectedBy);
+            return MapToDto(await RequireScopedAsync(dto.LeaveRequestId, tenantId));
+        }
 
         var entity = await RequireScopedAsync(dto.LeaveRequestId, tenantId);
         if (!DocumentWorkflow.CanTransition(entity.Status, "Rejected", Transitions))
@@ -109,6 +157,9 @@ public class LeaveService : ILeaveService
             : (string.IsNullOrWhiteSpace(entity.Notes) ? $"Cancelled: {reason}" : $"{entity.Notes}\nCancelled: {reason}");
         entity.UpdatedAt = DateTime.UtcNow;
         entity.UpdatedBy = userId == Guid.Empty ? null : userId.ToString();
+        if (_approvals != null)
+            await _approvals.CloseForDocumentAsync(LeaveDocType, leaveRequestId,
+                string.IsNullOrWhiteSpace(reason) ? "Leave cancelled" : reason, tenantId, userId);
         await _repository.UpdateAsync(entity);
         return MapToDto(entity);
     }

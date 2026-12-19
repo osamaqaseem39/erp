@@ -379,6 +379,8 @@ public static class ModuleServiceCollectionExtensions
         services.AddScoped<ERP.Application.Interfaces.HRM.ILeaveTypeService, LeaveTypeService>();
         services.AddScoped<ERP.Application.Interfaces.HRM.ILeaveBalanceService, LeaveBalanceService>();
         services.AddScoped<ERP.Application.HRM.IEmployeeAdvanceService, ERP.Application.HRM.EmployeeAdvanceService>();
+        services.AddScoped<ERP.Application.HRM.IShiftService, ERP.Application.HRM.ShiftService>();
+        services.AddScoped<ERP.Application.HRM.IHolidayService, ERP.Application.HRM.HolidayService>();
         services.AddScoped<ERP.Application.HRM.IEmployeeDocumentService, ERP.Application.HRM.EmployeeDocumentService>();
         services.AddSingleton<ERP.Shared.Abstractions.IEmployeeDocumentStorage>(sp =>
         {
@@ -393,6 +395,7 @@ public static class ModuleServiceCollectionExtensions
         services.AddScoped<ERP.Application.Core.IApprovalEngine, ERP.Application.Core.ApprovalEngine>();
         services.AddScoped<ERP.Application.Core.IApprovalCompletionHandler, ERP.Application.HRM.PromotionApprovalHandler>();
         services.AddScoped<ERP.Application.Core.IApprovalCompletionHandler, ERP.Application.HRM.IncentiveApprovalHandler>();
+        services.AddScoped<ERP.Application.Core.IApprovalCompletionHandler, ERP.Application.HRM.LeaveApprovalHandler>();
         return services;
     }
 
