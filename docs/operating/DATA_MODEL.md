@@ -57,6 +57,19 @@ See also [DATABASE.md](../DATABASE.md).
 | 2026-10-20 | `Core.Users` TOTP 2FA columns | Platform | TwoFactorEnabled/Secret/PendingSecret + login challenge hash/expiry | **Implemented** (apply `20261020_Auth_TwoFactorTotp.sql`) |
 | 2026-10-20 | Customer depth tables | All modules | See [CUSTOMER_DEPTH_PLAN.md](../CUSTOMER_DEPTH_PLAN.md); SQL `20261020_CustomerDepth_*.sql` | **Implemented** (apply scripts) |
 | 2026-10-20 | Finance gap set (glue + depth) | Finance | SI/PI FKs, PaymentApplication XOR, TaxTransaction EF, BudgetLine, TaxGroup, assets, recon lines, memos, advances, WHT, recurring, FX, IC settlement | **Implemented** (apply `20261020_Finance_Gap_Full.sql`) |
+| 2026-12-18 | `dbo.InwardGatePasses` + `dbo.InwardGatePassLines` | Procurement | Client audit: gate pass and supply arrival against an issued PO (declared / delivered / short / excess qty) | **Implemented** (apply `20261218_Receiving_QC.sql`) |
+| 2026-12-18 | `dbo.QuarantineReceipts` | Procurement | One quarantined lot per arrival line until QA release | **Implemented** (same) |
+| 2026-12-18 | `dbo.QcParameters` | Procurement | Incoming QC parameter library (chemical / packaging, criticality); auto-seeded on first use | **Implemented** (same) |
+| 2026-12-18 | `dbo.IncomingInspections` + `dbo.IncomingInspectionLines` | Procurement | QA/QC inspection of a quarantined lot; line outcome Pass / Fail | **Implemented** (same) |
+| 2026-12-18 | `dbo.GoodsReceiptNotes.QuarantineReceiptId` | Procurement | GRN raised by QA release; checked by `procurement.incomingQcGate` | **Implemented** (same) |
+| 2026-12-19 | `dbo.SupplierSamples` + `dbo.SupplierSampleTests` | Procurement | Client audit: quotation & sample receipt, sample QC, bid selection | **Implemented** (apply `20261219_Vendor_Selection.sql`) |
+| 2026-12-19 | `dbo.VendorEvaluations` | Procurement | Weighted vendor scorecard with mandatory gates; checked by `procurement.vendorApprovalGate` | **Implemented** (same) |
+| 2026-12-19 | `dbo.PurchaseOrders` control columns | Procurement | PoType, MaterialCategory, VendorTaxStatus, PurchaseRequisitionId, ScheduleType/Start/End, ShipTo, TaxApplicable, AdvancePaymentPercent, ApprovalStatus, Remarks | **Implemented** (apply `20261220_PO_Controls.sql`) |
+| 2026-12-19 | `dbo.PurchaseOrderDetails` control columns | Procurement | Specification, Origin, Brand, Packing, BatchWeight, RequiredDeliveryDate, QcRequired, Remarks | **Implemented** (same) |
+| 2026-12-19 | `dbo.PurchaseOrderApprovalSteps` | Procurement | 6-level PO approval hierarchy, one row per level per submission round | **Implemented** (same) |
+| 2026-12-19 | `dbo.PurchaseOrderSchedules` | Procurement | PO delivery schedule lines, capped at ordered qty | **Implemented** (same) |
+| 2026-12-19 | `dbo.PoConversions` | Procurement | Log of PR / selected quotation → PO conversions (Converted / Blocked + reason) | **Implemented** (same) |
+| 2026-12-19 | `dbo.PoDispatches` | Procurement | PO sent to vendor + acknowledgement tracking | **Implemented** (same) |
 
 ### Finance gap set — shapes
 
@@ -136,6 +149,23 @@ See also [DATABASE.md](../DATABASE.md).
 | `Inventory.ReplenishmentTasks` + lines | Bulk→Pick | **Implemented** (same) |
 | `Inventory.PackOrders` + lines | Pack after pick | **Implemented** (same) |
 | `Inventory.Shipments` + lines | Carrier / tracking | **Implemented** (same) |
+
+### Client audit — procurement controls
+
+Shapes follow the BaseEntity standard (Id, TenantId, CreatedAt/UpdatedAt, CreatedBy/UpdatedBy, IsActive). Quantities `decimal(18,4)`, money `decimal(18,4)` (conversion value `18,2`), scores `decimal(9,2)`. Business numbers come from `DocumentNumberService` with fiscal-year reset: GP (gate pass), QR (quarantine), QCI (inspection), SMP (sample), VE (evaluation), CNV (conversion), DSP (dispatch). No FKs to PO/vendor tables (matching the existing procurement SQL style); lookups index on `(TenantId, parent id)`. Rules and form mapping: [CLIENT_AUDIT_PROCUREMENT.md](../modules/CLIENT_AUDIT_PROCUREMENT.md).
+
+| Table | Key columns | Lifecycle |
+|-------|-------------|-----------|
+| `InwardGatePasses` / lines | PurchaseOrderId, vehicle, driver; line PoQty, DeliveredQty, ShortQty, ExcessQty | GateIn → Arrived → Quarantined / Refused |
+| `QuarantineReceipts` | gate pass line, item, qty, location | Quarantined → UnderInspection → Approved / Rejected; Approved → Released |
+| `QcParameters` | MaterialCategory, Parameter, Criticality | master data |
+| `IncomingInspections` / lines | QuarantineReceiptId, Decision; line Outcome | Pending → Approved / Conditional (hold) / Rejected |
+| `SupplierSamples` / tests | VendorId, ItemId, RfqId, quote fields, Status, SelectionDecision | Received → SentToQc → Approved / Conditional / Rejected |
+| `VendorEvaluations` | 8 scores, 3 gates, WeightedScore, Recommendation | Draft → Submitted → Approved / Rejected |
+| `PurchaseOrderApprovalSteps` | PurchaseOrderId, Round, Sequence, Role, Decision, ApproverUserId | Pending → Approved / Rejected / Returned for Revision / Not Required |
+| `PurchaseOrderSchedules` | PurchaseOrderId, LineNo, ItemId, ScheduledQty, ReceivedQty | status derived; Cancelled by user |
+| `PoConversions` | SourceType, SourceId, PurchaseOrderId, Status, ExceptionReason | insert-only log |
+| `PoDispatches` | PurchaseOrderId, SendMethod, Acknowledgement, Status | Draft → Sent → Acknowledged / Follow-up Required |
 
 ### Customer depth — Finance / MFG / Projects / HRM
 
