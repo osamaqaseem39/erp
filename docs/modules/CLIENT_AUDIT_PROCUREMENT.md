@@ -212,4 +212,4 @@ Returned documents can be edited or deleted, and a used source can't be deleted.
 
 ## Still open
 
-- Turning the four settings on for the client's company.
+- Turning the four settings on for the client's own company: live has no Khyber / Parley tenant yet. On 2026-12-19 all four were turned on for **TEST Company** (test-qa.tekvers.com, manufacturing QA tenant) to demonstrate the flow; repeat in Settings → Procurement once the client's tenant exists.
