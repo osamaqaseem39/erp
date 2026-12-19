@@ -100,7 +100,8 @@ Client audit controls (2026-12-18/19, see [CLIENT_AUDIT_PROCUREMENT.md](modules/
 - **Vendor selection**: quotation & sample with sample QC, weighted vendor scorecard with mandatory gates (maker-checker), approved-sample bid comparison and selection. Setting `procurement.vendorApprovalGate`.
 - **PO controls**: PO type / material category / schedule fields, 6-level approval hierarchy, delivery schedule, PR / quotation → PO conversion log, send-to-vendor acknowledgement, chemical / packaging print layouts. Setting `procurement.poControls`.
 - **Payables**: supplier invoice register fields (freight, withholding, GRN link) and status, 3-way match with HOLD and finance approval, payment voucher (prepared / checked / authorized) paying through the payments engine; withholding tax posts Dr AP / Cr Withholding tax payable and closes the bill. Setting `procurement.matchBeforePayment`.
-- All four settings default off. Not yet built: sales / demand forecast, production plan.
+- All four settings default off.
+- **Planning** (Manufacturing → Planning): sales forecast, demand forecast (from the sales forecast or sales history), 3-month production plan (opening stock, target closing, net production), material requirement (BOM explosion less stock and open POs) and a draft purchase requisition from the plan.
 
 ## Manufacturing — Wired
 
